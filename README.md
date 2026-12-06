@@ -28,7 +28,7 @@ uv run rzeki-geo build                                     # → out/geo-RRRRMMD
 uv run rzeki-geo report out/geo-RRRRMMDD.db                # miary jakości, czasy, lista testowa
 uv run rzeki-geo query out/geo-RRRRMMDD.db 52.2846 20.9708 --accuracy 10   # jak /v1/nearby
 uv run rzeki-geo query out/geo-RRRRMMDD.db --key r18893396                 # karta cieku po kluczu
-uv run rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER # na razie tylko wypisuje polecenia rsync
+uv run rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER # progi jakości, rsync, weryfikacja, przełączenie
 uv run pytest                                              # testy
 ```
 
@@ -39,6 +39,16 @@ Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` 
 `--no-bdot`, `--no-wikidata`, `--no-wikipedia`, `--no-imgw`, `--no-images`; `--offline` – Wikidata i Wikipedia
 tylko z pamięci podręcznej; `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
 (`file,author`; pusty autor = nie pokazywać).
+
+### Publikacja na serwerze
+
+`rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER [--port N] [--remote-dir /var/lib/rzeki/geo]`:
+sprawdza progi jakości (miary z `meta.quality`: nazwane rzeki ≥ 97 % i strumienie ≥ 93 % długości z łańcuchem
+do morza, bezimienne strumienie ≥ 90 % z „dopływ X”; 100 % listy testowej), wysyła bazę rsync-iem, na serwerze
+sprawdza SHA-256, `PRAGMA quick_check` i `meta.version`, a potem atomowo przełącza dowiązanie `geo-current.db`
+(rename). Serwer API otwiera nową wersję przy kolejnym żądaniu. Starsze wersje zostają w katalogu; cofnięcie:
+`rzeki-geo publish geo-RRRRMMDD.db --host SERWER --switch-only`. `--dry-run` tylko wypisuje polecenia, `--force`
+pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 
 ## Kroki ETL
 

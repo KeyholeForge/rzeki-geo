@@ -65,13 +65,9 @@ def cmd_query(a):
 
 
 def cmd_publish(a):
-    """Na razie tylko wypisuje polecenia (wdrożenie – etap 2, § 2.3)."""
-    db = Path(a.db)
-    name = db.name
-    print(f"# 1. Wyślij bazę (nie nadpisuje bieżącej):\n"
-          f"rsync -av --partial {db} {a.host}:{a.remote_dir}/{name}\n"
-          f"# 2. Atomowo przełącz dowiązanie geo-current.db:\n"
-          f"ssh {a.host} 'cd {a.remote_dir} && ln -sfn {name} geo-current.db.new && mv -Tf geo-current.db.new geo-current.db'")
+    from . import publish
+    publish.run(Path(a.db), a.host, a.remote_dir, points=Path(a.points) if a.points else None, force=a.force,
+                dry_run=a.dry_run, ssh_port=a.port, switch_only=a.switch_only, log=_log)
 
 
 def main(argv=None):
@@ -119,10 +115,16 @@ def main(argv=None):
     s.add_argument("--map", action="store_true", help="dołącz linie mapki")
     s.set_defaults(fn=cmd_query)
 
-    s = sub.add_parser("publish", help="(szkic) polecenia wysłania bazy na serwer")
-    s.add_argument("db")
-    s.add_argument("--host", default="SERWER")
-    s.add_argument("--remote-dir", default="$RZEKI_DATA/geo")
+    s = sub.add_parser("publish", help="progi jakości, wysyłka bazy na serwer i atomowe przełączenie geo-current.db")
+    s.add_argument("db", help="out/geo-RRRRMMDD.db (z --switch-only wystarczy nazwa wersji na serwerze)")
+    s.add_argument("--host", required=True, help="alias lub user@host ssh")
+    s.add_argument("--port", type=int, help="port ssh")
+    s.add_argument("--remote-dir", default="/var/lib/rzeki/geo", help="katalog baz na serwerze (RZEKI_DATA/geo)")
+    s.add_argument("--points", default="tests/geo_points.csv", help="lista testowa (100 %% wymagane)")
+    s.add_argument("--force", action="store_true", help="publikuj mimo niespełnionych progów jakości")
+    s.add_argument("--dry-run", action="store_true", help="tylko wypisz polecenia")
+    s.add_argument("--switch-only", action="store_true",
+                   help="tylko przełącz geo-current.db na wersję już obecną na serwerze (cofnięcie)")
     s.set_defaults(fn=cmd_publish)
 
     a = p.parse_args(argv)
