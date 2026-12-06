@@ -208,6 +208,9 @@ def build_courses(net: Network, links: Links, relations: list[dict], log=print) 
     return courses, course_of
 
 
+ALT_MIN_SHARE = 0.1  # min. udział długości cieku dla nazwy alternatywnej z odcinków
+
+
 def _split(v: str | None) -> list[str]:
     return [x.strip() for x in v.split(";")] if v else []
 
@@ -220,6 +223,7 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
     mp = Counter()
     name_srcs: dict[str, set] = defaultdict(set)
     alts: list[str] = []
+    way_alts: Counter = Counter()  # nazwy alternatywne odcinków z długością
     for w, L in zip(ws, lens):
         kl[net.kind[w]] += L
         if net.name[w]:
@@ -231,7 +235,8 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
         if t.get("wikidata"):
             wd[t["wikidata"]] += L
         for k in ("alt_name", "old_name", "loc_name"):
-            alts += _split(t.get(k))
+            for a in _split(t.get(k)):
+                way_alts[a] += L
     kind = max(kl, key=kl.get)
     name = None
     if rinfo is not None:
@@ -247,9 +252,13 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
             alts = _split(rt.get(k)) + alts
     if name is None and nl:
         name = max(nl, key=nl.get)
-    # inne nazwy odcinków (np. górny bieg pod inną nazwą), od najdłuższych
-    for nm, _ in nl.most_common():
-        alts.append(nm)
+    # nazwy alternatywne i inne nazwy odcinków (np. górny bieg pod inną nazwą), od najdłuższych –
+    # tylko gdy obejmują istotną część cieku; lokalna nazwa krótkiego fragmentu (np. „Wisełka” na
+    # kilkuset metrach Wisły) nie jest inną nazwą całej rzeki
+    total = float(lens.sum()) or 1.0
+    for nm, L in (way_alts + nl).most_common():
+        if L / total >= ALT_MIN_SHARE:
+            alts.append(nm)
     seen = {norm_name(name)}
     alt_names = []
     for a in alts:

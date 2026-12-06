@@ -20,7 +20,7 @@ jagniecy_potok,50.85419,15.39617,10,card,Jagnięcy Potok,,Jagnięcy Potok → Iz
 czarna_orawa,49.47987,19.69024,10,card,Czarna Orawa,Q9197887,Czarna Orawa → Orawa → Wag → Dunaj → Morze Czarne,morze_czarne;latanie_zbiornik_b,w1086681864; P403 = Jezioro Orawskie (pomijane)
 strwiaz,49.42960,22.59026,10,card,Strwiąż,Q4443559,Strwiąż → Dniestr → Morze Czarne,morze_czarne,w479359248; Ustrzyki Dolne
 parseta_kolobrzeg,54.17538,15.57070,10,card,Parsęta,Q2071851,Parsęta → Bałtyk,ujscie_do_morza,w357803796 (wikidata=Q2071851); Kanał Drzewny 110 m
-odra_szczecin,53.42771,14.56710,10,card,Odra Zachodnia|Odra,Q1810610|Q552,Odra Zachodnia → Odra → Bałtyk,ujscie_do_zalewu,w901625043 przy Wałach Chrobrego; P403 w Wikidata tworzy pętlę (Skośnica); odcinek to side_stream relacji Odry r387605 (bez własnego tagu wikidata) – ciek Odra Q552
+odra_szczecin,53.42771,14.56710,10,card,Odra Zachodnia|Odra,Q1810610|Q552,Odra → Bałtyk,ujscie_do_zalewu,w901625043 przy Wałach Chrobrego; P403 w Wikidata tworzy pętlę (Skośnica); odcinek to side_stream relacji Odry r387605 (bez własnego tagu wikidata) – ciek Odra Q552; „Odra Zachodnia” nie jest inną nazwą całej Odry (odcinek < 10 % długości)
 kanal_elblaski,54.05278,19.50839,10,card,Kanał Elbląski,Q5637,Kanał Elbląski → Elbląg → Bałtyk,ujscie_do_zalewu;latanie_zbiornik_b,w35283008 poniżej pochylni; przez Jez. Drużno do rzeki Elbląg
 warta_poznan,52.40728,16.94593,10,card,Warta,Q201823,Warta → Odra → Bałtyk,duza_rzeka,w473343772; Poznań
 bug_wyszkow,52.59269,21.46402,10,card,Bug,Q156237,Bug → Narew → Wisła → Bałtyk,duza_rzeka,w792129108; Wyszków

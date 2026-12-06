@@ -82,6 +82,7 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
 
 - **odra_szczecin:** łańcuch zależy od konwencji 3. Jeśli ETL potraktuje Cieślicę jako ogniwo, trzeba zmienić
   albo test, albo regułę łańcucha.
+  Aktualizacja 2026-12-06: odcinek Odry Zachodniej należy do cieku Odra (Q552), a nazwa odcinka obejmującego < 10 % długości nie jest już inną nazwą cieku – oczekiwany łańcuch to „Odra → Bałtyk”.
 - **jagniecy_potok:** w Wikidata jest Q128868827 („Jagnięcy Potok”, river in Poland), ale bez współrzędnych i bez P403,
   więc nie da się go potwierdzić. `expected_qid` zostawiono puste.
 - **zulawy_row:** „nieustalony” wynika z braku połączeń w OSM. Rów zapewne odprowadza wodę do pompowni, której
