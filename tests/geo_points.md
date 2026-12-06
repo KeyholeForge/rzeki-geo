@@ -77,6 +77,7 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
 | brak_wody | teren otwarty w Lubelskiem (Wyżyna Lubelska) | najbliższy ciek: Marianka w363351032 – 2,76 km, azymut 335° (NNW); najbliższa woda stojąca 2,88 km; kolejny inny ciek dalej o > 750 m | – |
 | poza_pl_gorlitz | Görlitz (DE), 1,77 km od granicy | – | – |
 | poza_pl_cesky_tesin | Czeski Cieszyn (CZ), 0,62 km od granicy; Olza 0,3 km | – | – |
+| kanal_brodnowski_dolny | relacja r12664114, 0 m (dolny odcinek) | – | reguła „odcinek pod prąd”: dolny bieg narysowany od Narwi (52.4899, 20.9123) w głąb lądu; początek cieku na Narwi → ujście Narew |
 
 ## Niepewne / do przejrzenia
 

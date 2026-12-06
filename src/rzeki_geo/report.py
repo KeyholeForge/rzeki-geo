@@ -67,7 +67,14 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
         counts[f"name_{src}"] = con.execute("SELECT count(*) FROM course WHERE name_source=?", (src,)).fetchone()[0]
     counts["course_station_courses"] = con.execute("SELECT count(DISTINCT course_id) FROM course_station").fetchone()[0]
     out("  " + ", ".join(f"{k}={v}" for k, v in counts.items()))
-    enr = json.loads(m.get("etl_stats") or "{}").get("enrichers") or {}
+    etl = json.loads(m.get("etl_stats") or "{}")
+    rev = etl.get("reversed_list") or []
+    if rev:
+        out(f"Odcinki pod prąd (ujście z reguły „początek przy cieku do morza”; do poprawy kierunku w OSM): {len(rev)}")
+        for r in sorted(rev, key=lambda r: r["name"]):
+            out(f"  {r['name']} → {r['target_name'] or '(bez nazwy)'}: https://www.openstreetmap.org/way/{r['way_id']}"
+                f"  ({r['lat']}, {r['lon']})")
+    enr = etl.get("enrichers") or {}
     for k, v in enr.items():
         out(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
     quality = json.loads(m.get("quality") or "{}")

@@ -182,7 +182,11 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     E.run_phase(mods, ctx, "pre")
     n_over = C.load_overrides(data_dir / "course_overrides.csv", locator, foreign, log)
     stats["hints"] = C.apply_hints(courses)
-    stats["polder"] = C.apply_polder_rule(net, courses, load_zones(data_dir / "polder_zones.csv"), log)
+    zones = load_zones(data_dir / "polder_zones.csv")
+    stats["polder"] = C.apply_polder_rule(net, courses, zones, log)
+    reversed_ = C.apply_reversed_rule(net, courses, course_of, lines, zones, log=log)
+    stats["reversed"] = len(reversed_)
+    stats["reversed_list"] = reversed_
     stats["connectors_skipped"] = C.skip_connectors(
         courses, C.load_connectors(data_dir / "chain_connectors.csv", locator, log))
     stats["course_cycles"] = C.break_course_cycles(courses)

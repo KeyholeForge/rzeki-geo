@@ -78,10 +78,14 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    Ujście cieku = cel jego „głównego” wyjścia (tego, do którego spływa największa długość cieku). Potem:
    rozszerzenia `pre_chain` (Wikidata P403 itd.), (d) ręczne poprawki `data/course_overrides.csv`,
    **reguła Żuław** (`data/polder_zones.csv`: rowy i cieki bez nazwy z wyjściem w strefie polderów – „dalszy
-   bieg nieustalony”, chyba że ujście pochodzi z P403 lub poprawek), pomijanie łączników w ujściu
+   bieg nieustalony”, chyba że ujście pochodzi z P403 lub poprawek), **reguła odcinków pod prąd** (nazwany ciek
+   bez ujścia, którego początek leży ≤ 20 m od dokładnie jednego cieku płynącego do morza, dostaje go jako ujście –
+   `mouth_source='reversed'`; typowo dolny odcinek narysowany w OSM od rzeki w głąb lądu, np. Kanał Bródnowski
+   Dolny; lista z linkami do OSM w `rzeki-geo report` – po poprawie kierunku w OSM reguła przestaje być potrzebna),
+   pomijanie łączników w ujściu
    (`data/chain_connectors.csv`: „Odra → Bałtyk”, nie „Odra → Kanał Piastowski → Świna → Bałtyk”), rozcięcie
    cykli ujść. Wynik: `course.mouth_id` (id cieku; −1 Bałtyk, −2 Morze Północne, −3 Morze Czarne; `NULL` =
-   „dalszy bieg nieustalony” – nigdy nie zgadujemy).
+   „dalszy bieg nieustalony”; poza regułą odcinków pod prąd nie zgadujemy).
 4. **Wikidata i Wikipedia** (`enrichers/wikidata.py`, `enrichers/wikipedia.py`) – patrz „Rozszerzenia wbudowane”.
 5. **Stacje IMGW** (`enrichers/imgw.py`).
 7. **BDOT10k/PRNG** (`enrichers/bdot.py`) – działa przed krokiem 3 (nazwa odcinka wpływa na topologię i cieki).
@@ -168,7 +172,7 @@ uruchamiany przez `rzeki-geo build --enricher pakiet.modul` (`ctx`: `rzeki_geo.e
 
 ```
 sieć odcinków → pre_topology(ctx) → następniki i łaty → cieki z OSM → ujścia z OSM i łat → pre_chain(ctx)
-→ wskazówki ujść (P403) i poprawki ręczne → reguła Żuław → łączniki → rozcięcie cykli → klucze (QID)
+→ wskazówki ujść (P403) i poprawki ręczne → reguła Żuław → odcinki pod prąd → łączniki → rozcięcie cykli → klucze (QID)
 → post_chain(ctx) → zapis bazy
 ```
 

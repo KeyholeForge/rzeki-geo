@@ -186,3 +186,35 @@ def test_hints_overrides_polder_and_cycles():
     r.mouth_source = "gap"
     assert C.break_course_cycles(cs) == 1
     assert r.mouth_id is None
+
+
+def test_reversed_rule_mouth_from_source_touching_sea_bound_river():
+    """Kanał Bródnowski Dolny: dolny odcinek narysowany od rzeki w głąb lądu – ciek „zaczyna się” na rzece."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        # K: górny bieg (10→11) i dolny pod prąd (2→11) – oba spływają do węzła 11, który nigdzie nie uchodzi
+        W(2, [10, 11], [(1000, 2000), (1000, 1000)], waterway="canal", name="K"),
+        W(3, [2, 11], [(1000, 0), (1000, 1000)], waterway="canal", name="K"),
+        # L: kanał między dwiema rzekami (R i Q) – niejednoznaczny, zostaje nieustalony
+        W(4, [20, 21], [(3000, 0), (3000, 1000)], waterway="river", name="Q"),
+        W(5, [3, 30], [(2000, 0), (2500, 500)], waterway="canal", name="L"),
+        W(6, [31, 30], [(3000, 500), (2500, 500)], waterway="canal", name="L"),
+        # M: zaczyna się 15 m od rzeki (bez wspólnego węzła) – też łapany
+        W(7, [40, 41], [(500, 15), (500, 800)], waterway="stream", name="M"),
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    r = cs[course_of[idx(net, 1)]]
+    q = cs[course_of[idx(net, 4)]]
+    r.mouth_id = q.mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    found = C.apply_reversed_rule(net, cs, course_of, lines, log=quiet)
+    k, ll, m = (cs[course_of[idx(net, w)]] for w in (2, 5, 7))
+    assert k.mouth_id == r.id and k.mouth_source == "reversed"
+    assert ll.mouth_id is None
+    assert m.mouth_id == r.id
+    assert {f["name"] for f in found} == {"K", "M"} and all(f["target_name"] == "R" for f in found)
+    # cel bez ujścia do morza – bez zmian (K znów nieustalony, R i Q odcięte od morza)
+    r.mouth_id = q.mouth_id = None
+    k.mouth_id, k.mouth_source = None, None
+    assert C.apply_reversed_rule(net, cs, course_of, lines, log=quiet) == []

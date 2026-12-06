@@ -31,3 +31,4 @@ mazowsze_row,51.92413,20.95911,10,card,dopływ Jeziorka,,Jeziorka → Wisła →
 brak_wody,51.08000,23.01000,10,none,Marianka,,,brak_w_promieniu;najblizej,"najbliższy ciek Marianka 2,76 km na NNW (azymut 335°); następny inny ciek dalej o >750 m"
 poza_pl_gorlitz,51.15300,14.97000,10,outside,,,,poza_polska,"Görlitz (DE); 1,77 km od granicy"
 poza_pl_cesky_tesin,49.74600,18.62000,10,outside,,,,poza_polska,"Czeski Cieszyn (CZ); 0,62 km od granicy"
+kanal_brodnowski_dolny,52.45006,20.92706,10,card,Kanał Bródnowski Dolny,,Kanał Bródnowski Dolny → Narew → Wisła → Bałtyk,odcinek_pod_prad,"dolny odcinek r12664114 narysowany w OSM od Narwi w głąb lądu; ujście z reguły „początek przy cieku do morza”"

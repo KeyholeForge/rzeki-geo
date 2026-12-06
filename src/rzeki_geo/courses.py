@@ -11,7 +11,7 @@ Cieki powstają w kolejności:
 
 Ujście cieku (``mouth``) wyznacza wyjście „główne”: to, do którego spływa największa długość cieku
 (po następnikach wewnątrz cieku). Cel wyjścia to ciek następnika albo morze. Potem ``finalize`` stosuje
-wskazówki z rozszerzeń (``enrich``), ręczne poprawki, regułę Żuław i rozcina cykle.
+wskazówki z rozszerzeń (``enrich``), ręczne poprawki, regułę Żuław, regułę odcinków pod prąd i rozcina cykle.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from .network import KINDS, Network, norm_name
 from .topology import (GAP_LINKS, LINK_COAST, LINK_OSM, SEA_CODES, SEA_NAMES, Links, find_cycles)
 
 MEMBER_ROLES = {"", "main_stream", "side_stream", "main", "stream"}
-MOUTH_SOURCES = ("osm", "gap", "p403", "manual")
+MOUTH_SOURCES = ("osm", "gap", "p403", "manual", "reversed")
 
 
 @dataclass
@@ -547,6 +547,66 @@ def apply_polder_rule(net: Network, courses: list[Course], zones, log=print) -> 
             n += 1
     log(f"reguła Żuław: {n} cieków bez ustalonego ujścia")
     return n
+
+
+REVERSED_TOL_M = 20.0
+
+
+def reaches_sea(courses: list[Course], cid: int, limit: int = 500) -> bool:
+    cur, seen = cid, set()
+    while cur is not None and cur >= 0 and cur not in seen and len(seen) < limit:
+        seen.add(cur)
+        cur = courses[cur].mouth_id
+    return cur is not None and cur < 0
+
+
+def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarray, lines, zones=(),
+                        tol_m: float = REVERSED_TOL_M, log=print) -> list[dict]:
+    """Odcinek ujściowy narysowany w OSM pod prąd (np. Kanał Bródnowski Dolny, Jedwabianka): nazwany ciek bez
+    ujścia, którego *początek* (odcinek bez poprzednika w cieku) leży ≤ ``tol_m`` od cieku płynącego do morza,
+    dostaje ten ciek jako ujście (``mouth_source='reversed'``). Tylko gdy taki ciek jest dokładnie jeden (kanał
+    łączący dwie rzeki zostaje nieustalony) i nie powstaje cykl; nie w strefach Żuław (kierunek umowny).
+    Zwraca listę przypadków – raport do poprawy kierunku w OSM (wtedy reguła przestaje być potrzebna)."""
+    import shapely
+    from shapely import STRtree
+
+    tree = STRtree(lines)
+    sea = {}
+
+    def to_sea(cid: int) -> bool:
+        if cid not in sea:
+            sea[cid] = reaches_sea(courses, cid)
+        return sea[cid]
+
+    found = []
+    for c in courses:
+        if c.foreign or c.name is None or c.mouth_id is not None or not c.ways:
+            continue
+        last_nodes = {int(net.nodes[w][-1]) for w in c.ways}
+        sources = [w for w in c.ways if int(net.nodes[w][0]) not in last_nodes]
+        targets: dict[int, tuple] = {}
+        for w in sources:
+            x, y = net.xy[w][0]
+            pt = shapely.points(x, y)
+            if zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones):
+                continue
+            for j in tree.query(pt, predicate="dwithin", distance=tol_m):
+                t = int(course_of[j])
+                if t == c.id or t < 0 or not to_sea(t) or _reaches(courses, t, c.id):
+                    continue
+                d = float(shapely.distance(lines[j], pt))
+                if t not in targets or d < targets[t][0]:
+                    targets[t] = (d, w)
+        if len(targets) != 1:
+            continue
+        (t, (d, w)), = targets.items()
+        c.mouth_id, c.mouth_source = t, "reversed"
+        lon, lat = net.lonlat[w][0]
+        found.append({"course": c.id, "name": c.name, "target": t, "target_name": courses[t].name,
+                      "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
+                      "distance_m": round(d, 1)})
+    log(f"odcinki pod prąd: {len(found)} cieków z ujściem z reguły „początek przy cieku do morza”")
+    return found
 
 
 def load_connectors(path: Path, locator: "CourseLocator", log=print) -> set[int]:
