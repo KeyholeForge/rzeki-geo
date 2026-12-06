@@ -71,6 +71,7 @@ CREATE TABLE course_station(course_id INTEGER NOT NULL, station_id TEXT NOT NULL
 INDEXES = """
 CREATE INDEX course_qid ON course(qid);
 CREATE INDEX course_station_course ON course_station(course_id);
+CREATE INDEX frag_course ON frag(course_id);   -- karta cieku i kształt na mapę: fragmenty jednego cieku
 """
 
 

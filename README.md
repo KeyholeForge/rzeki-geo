@@ -32,7 +32,7 @@ uv run rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER # progi jakości, rsy
 uv run pytest                                              # testy
 ```
 
-Opcje `build`: `--work`, `--data`, `--out`, `--version RRRRMMDD`, `--enricher moduł` (własne rozszerzenia, niżej).
+Opcje `build`: `--work`, `--data`, `--out`, `--version RRRRMMDD` (druga budowa tego samego dnia: `RRRRMMDD-2`), `--enricher moduł` (własne rozszerzenia, niżej).
 Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` (plik `--bdot`, domyślnie
 `work/OT_SWRS_L.parquet`), `wikidata` i `wikipedia` (sieć albo pamięć podręczna w `work/wikidata/`,
 `work/wikipedia/`, ważna 30 dni), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
@@ -122,6 +122,7 @@ course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind /*river|stream|canal|di
 summary(course_id PK, text, plwiki_title, revision)                 -- wstępy Wikipedii (CC BY-SA 4.0)
 image(course_id PK, url, width, height, page, title, author, license, license_url)  -- zdjęcia z Commons
 frag(id PK, course_id, flags, geom BLOB) + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
+                                          + indeks frag_course(course_id)
 water_poly(id PK, course_id, geom BLOB) + water_poly_idx USING rtree(...)
 course_station(course_id, station_id, distance_m, on_course)
 ```
