@@ -187,6 +187,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     reversed_ = C.apply_reversed_rule(net, courses, course_of, lines, zones, log=log)
     stats["reversed"] = len(reversed_)
     stats["reversed_list"] = reversed_
+    stats["alt_exits"] = C.apply_alt_exit_rule(net, links, courses, course_of, zones, log)
     stats["connectors_skipped"] = C.skip_connectors(
         courses, C.load_connectors(data_dir / "chain_connectors.csv", locator, log))
     stats["course_cycles"] = C.break_course_cycles(courses)

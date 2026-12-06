@@ -60,6 +60,7 @@ class Course:
     osm_wikidata: Counter = field(default_factory=Counter)  # tagi wikidata z relacji/odcinków (waga: długość)
     length_m: float = 0.0
     exit_way: int | None = None           # odcinek głównego wyjścia
+    alt_exit: int | None = None           # gdy główne wyjście to ślepy koniec: największe wyjście, które dokądś prowadzi
     mouth_id: int | None = None           # id cieku albo kod morza; None = nieustalony
     mouth_source: str | None = None
     hints: list[MouthHint] = field(default_factory=list)
@@ -347,6 +348,10 @@ def compute_mouths(net: Network, links: Links, courses: list[Course], course_of:
         if e < 0:
             continue
         c.exit_way = e
+        if succ[e] < 0 and not links.sea[e]:
+            alt = [x for x in cnt if x >= 0 and (succ[x] >= 0 or links.sea[x])]
+            if alt:
+                c.alt_exit = max(alt, key=cnt.get)  # zapas dla apply_alt_exit_rule
         s = int(succ[e])
         if s >= 0:
             c.mouth_id = int(course_of[s])
@@ -597,6 +602,8 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
                 d = float(shapely.distance(lines[j], pt))
                 if t not in targets or d < targets[t][0]:
                     targets[t] = (d, w)
+        # w węźle zbiegu dopływ i rzeka, do której uchodzi, to jeden cel – zostaje ten niżej w biegu
+        targets = {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
         if len(targets) != 1:
             continue
         (t, (d, w)), = targets.items()
@@ -607,6 +614,33 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
                       "distance_m": round(d, 1)})
     log(f"odcinki pod prąd: {len(found)} cieków z ujściem z reguły „początek przy cieku do morza”")
     return found
+
+
+def apply_alt_exit_rule(net: Network, links: Links, courses: list[Course], course_of: np.ndarray, zones=(),
+                        log=print) -> int:
+    """Główne wyjście cieku to ślepy koniec (zwykle górny odcinek narysowany pod prąd albo nieułatana luka),
+    a mniejsze wyjście prowadzi do innego cieku (Sowina → Barycz, Bzianka → Ścięgnica): ujściem jest największe
+    takie wyjście. Ostatnia deska ratunku – tylko gdy P403, poprawki i reguła odcinków pod prąd nic nie dały
+    (przy ujściu narysowanym pod prąd „wyjściami” są dopływy czytane wstecz), bez cykli i z regułą Żuław."""
+    import shapely
+    n = 0
+    for c in courses:
+        e = c.alt_exit
+        if c.foreign or e is None or c.mouth_id is not None:
+            continue
+        if zones and (c.name is None or c.kind in ("ditch", "drain")):
+            lon, lat = net.lonlat[e][-1]
+            if any(z.contains(shapely.points(lon, lat)) for z in zones):
+                continue
+        s = int(links.succ[e])
+        t = int(course_of[s]) if s >= 0 else int(links.sea[e])
+        if t == c.id or (t >= 0 and _reaches(courses, t, c.id)):
+            continue
+        c.exit_way, c.mouth_id = e, t
+        c.mouth_source = "osm" if links.src[e] in (LINK_OSM, LINK_COAST) else "gap"
+        n += 1
+    log(f"wyjście zapasowe (główne wyjście ślepe): {n} cieków")
+    return n
 
 
 def load_connectors(path: Path, locator: "CourseLocator", log=print) -> set[int]:

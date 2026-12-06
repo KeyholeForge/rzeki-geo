@@ -201,6 +201,8 @@ def test_reversed_rule_mouth_from_source_touching_sea_bound_river():
         W(6, [31, 30], [(3000, 500), (2500, 500)], waterway="canal", name="L"),
         # M: zaczyna się 15 m od rzeki (bez wspólnego węzła) – też łapany
         W(7, [40, 41], [(500, 15), (500, 800)], waterway="stream", name="M"),
+        # rów bez nazwy uchodzący do R w węźle 2, w którym zaczyna się K – nie robi z K przypadku niejednoznacznego
+        W(8, [50, 2], [(1000, -800), (1000, 0)], waterway="ditch"),
     )
     net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
     links, cs, course_of = _courses(net)
@@ -218,3 +220,30 @@ def test_reversed_rule_mouth_from_source_touching_sea_bound_river():
     r.mouth_id = q.mouth_id = None
     k.mouth_id, k.mouth_source = None, None
     assert C.apply_reversed_rule(net, cs, course_of, lines, log=quiet) == []
+
+
+def test_alt_exit_when_main_exit_is_dead_end():
+    """Sowina, Bzianka: górny bieg narysowany pod prąd kończy się „w polu” i ma większą długość niż dolny
+    odcinek, który uchodzi do rzeki – ujściem jest wyjście, które dokądś prowadzi (tylko jako ostatnia reguła)."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        # S: górny odcinek 10→11 długi i pod prąd (koniec 10 ślepy), dolny 11→2 krótki do R
+        W(2, [11, 10], [(1000, 1000), (1000, 4000)], waterway="stream", name="S"),
+        W(3, [11, 2], [(1000, 1000), (1000, 0)], waterway="stream", name="S"),
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    r, s = cs[course_of[idx(net, 1)]], cs[course_of[idx(net, 2)]]
+    assert s.mouth_id is None and s.alt_exit == idx(net, 3)
+    # P403 ma pierwszeństwo: reguła nie rusza cieku z ujściem
+    s.mouth_id, s.mouth_source = SEA_BALTIC, "p403"
+    assert C.apply_alt_exit_rule(net, links, cs, course_of, log=quiet) == 0
+    s.mouth_id, s.mouth_source = None, None
+    # strefa Żuław nie dotyczy nazwanego strumienia
+    zone = shapely.box(0, 0, 1, 1)
+    assert C.apply_alt_exit_rule(net, links, cs, course_of, [zone], log=quiet) == 1
+    assert s.mouth_id == r.id and s.mouth_source == "osm" and s.exit_way == idx(net, 3)
+    # cykl: R uchodzi do S – zapasowe wyjście pominięte
+    s.mouth_id = s.mouth_source = None
+    r.mouth_id = s.id
+    assert C.apply_alt_exit_rule(net, links, cs, course_of, log=quiet) == 0
