@@ -1,0 +1,13 @@
+# Cieki poza zasięgiem danych OSM wyciągu (za granicą), potrzebne do domknięcia łańcuchów ujść.
+# key: klucz w bazie (course.key), name: nazwa polska, qid: element Wikidata (cel P403 z rozszerzenia wikidata), mouth: sea:baltic|sea:north|sea:black|foreign:<key>
+# albo ciek w danych: "<nazwa>@<lat>,<lon>" (w cudzysłowie) (ciek o tej nazwie ≤ 5 km od punktu).
+key,name,qid,mouth
+x-laba,Łaba,Q1644,sea:north
+x-orlica,Orlica,Q45653,foreign:x-laba
+x-dunaj,Dunaj,Q1653,sea:black
+x-wag,Wag,Q202598,foreign:x-dunaj
+x-orawa,Orawa,Q510481,foreign:x-wag
+x-dniestr,Dniestr,Q131210,sea:black
+x-niemen,Niemen,Q5622,sea:baltic
+x-pregola,Pregoła,Q5611,sea:baltic
+x-lesna,Leśna,Q1348658,"Bug@52.0800,23.6400"

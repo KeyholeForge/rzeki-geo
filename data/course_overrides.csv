@@ -1,0 +1,8 @@
+# Ręczne ujścia (krok 3d ETL). Każdy wiersz to „zmiana w bazie” w rozumieniu ODbL 4.6 – publiczna.
+# course: nazwa cieku (albo way:<id>, rel:<id> OSM); lat,lon: punkt ≤ 5 km od cieku (rozdziela homonimy).
+# mouth: sea:baltic|sea:north|sea:black|foreign:<key z foreign_courses.csv>|none|<nazwa cieku> (wtedy
+# mouth_lat,mouth_lon wskazują ten ciek). Wiersz wygrywa z ujściem wyliczonym z OSM i z Wikidata P403.
+# Wikidata P403 (rozszerzenie wikidata) domyka dziś wszystkie dawne wpisy (Łyna, Węgorapa, Dzika Orlica, Strwiąż,
+# Czarna Orawa, Świsłocz, Łosośna, Szeszupa, Leśna Prawa, Izera, Metuje, Opawa, Sołokija) – usunięte 2026-12-06.
+# Nowy wiersz dodawać tylko, gdy P403 brakuje, jest błędne albo wynik przeczy liście testowej.
+course,lat,lon,mouth,mouth_lat,mouth_lon,note

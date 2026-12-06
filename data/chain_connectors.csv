@@ -1,0 +1,8 @@
+# Krótkie łączniki i cieśniny w ujściu, które nie są ogniwami łańcucha ujść (konwencja 3 w tests/geo_points.md):
+# łańcuch kończy się na cieku, który niesie nazwę do zalewu albo do morza („Odra → Bałtyk”, nie
+# „Odra → Kanał Piastowski → Świna → Bałtyk”). Łącznik sam w sobie zachowuje własny łańcuch.
+# course: nazwa; lat,lon: punkt ≤ max_m od cieku.
+course,lat,lon,max_m,note
+Kanał Piastowski,53.8459,14.2882,2000,przekop między Zalewem Szczecińskim a Świną
+Świna,53.8629,14.3529,2000,cieśnina między Zalewem Szczecińskim a Bałtykiem
+Cieślica,53.5292,14.6110,2000,łącznik Odry Zachodniej i Odry (Domiąży)

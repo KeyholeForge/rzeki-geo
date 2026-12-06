@@ -1,0 +1,5 @@
+# Strefy polderów, w których kierunek rysunku rowów bywa umowny (pompownie) – reguła Żuław (krok 3 ETL).
+# Rowy, rowy odwadniające i cieki bez nazwy z wyjściem w strefie dostają „dalszy bieg nieustalony”,
+# chyba że ujście pochodzi z Wikidata P403 albo z course_overrides.csv. Obrys przybliżony (WKT, lon lat).
+name,wkt
+Żuławy Wiślane,"POLYGON((18.66 54.36, 18.80 54.37, 18.95 54.36, 19.10 54.34, 19.30 54.30, 19.45 54.22, 19.50 54.15, 19.40 54.05, 19.20 53.98, 19.05 53.97, 18.85 54.03, 18.75 54.10, 18.68 54.20, 18.66 54.36))"

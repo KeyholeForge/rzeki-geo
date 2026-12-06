@@ -1,0 +1,40 @@
+[project]
+name = "rzeki-geo"
+version = "0.2.0"
+description = "ETL bazy cieków dla aplikacji „Co tu płynie” (OpenStreetMap → SQLite z R*Tree) i moduł wyszukiwania cieku przy punkcie"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Krzysztof Zaorski" }]
+requires-python = ">=3.12"
+# Rdzeń (moduł rzeki_geo.lookup, odczyt bazy) nie ma zależności – importuje go backend API.
+dependencies = []
+
+[project.optional-dependencies]
+# Zależności potrzebne tylko do budowy bazy (ETL).
+etl = [
+    "numpy>=2",
+    "osmium>=4",
+    "pyproj>=3.6",
+    "shapely>=2",
+]
+# Krok 7 (nazwy z BDOT10k/PRNG): odczyt GeoParquet.
+bdot = [
+    "pyarrow>=15",
+]
+
+[project.scripts]
+rzeki-geo = "rzeki_geo.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "rzeki-geo[etl,bdot]",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

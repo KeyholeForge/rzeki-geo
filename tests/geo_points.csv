@@ -1,0 +1,33 @@
+id,lat,lon,accuracy_m,expected_mode,expected_names,expected_qid,expected_chain,tests,notes
+rudawka_bielany,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,ciek_miejski;lancuch_latanie_a,odcinek otwarty w1330781799; brak wodowskazu
+rudawka_bielany_slaby_gps,52.28460,20.97079,150,list,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,dokladnosc_100_500_zawsze_lista,ten sam punkt; R=300 m; w R tylko Rudawka -> lista z jedną pozycją + pasek słabego GPS
+rudawka_ujscie,52.29528,20.96815,10,list,Rudawka|Wisła,Q9323686,Rudawka → Wisła → Bałtyk,dwa_cieki_blisko;poligon,"Rudawka 0,2 m (w1330770406); krawędź poligonu Wisły r215712 10,7 m; oś Wisły 129 m"
+rudawka_przepust,52.26857,20.96124,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,pod_ziemia,w1371164405 tunnel=culvert; najbliższy odcinek naziemny (Rudawka canal w273674736) 161 m
+wisla_bulwary,52.24400,21.02600,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,punkt z dokumentu; poligon r2147531 36 m; bezimienny strumień w38710285 98 m; oś Wisły 140 m
+wisla_wawel,50.05390,19.93252,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,bulwar pod Wawelem w poligonie r6080041; bezimienny drain w1353402721 42 m; oś Wisły w34614316 52 m
+potok_sluzewiecki,52.16761,21.02965,10,card,Potok Służewiecki,Q11825406,Potok Służewiecki → Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w182225603; łańcuch z topologii OSM (brak P403 w Wikidata)
+kanal_sobieskiego,52.17428,21.09655,10,card,Kanał Sobieskiego,Q18817188,Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w7991499 (waterway=stream; wikidata=Q18817188)
+rudawka_doplyw_rudawy,50.13943,19.70120,10,card,Rudawka,Q9323685,Rudawka → Rudawa → Wisła → Bałtyk,homonim,w166951178 koło Zabierzowa; inny QID niż Rudawka warszawska
+biala_tarnowska,49.99131,20.96194,10,card,Biała|Biała Tarnowska,Q9170229,Biała → Dunajec → Wisła → Bałtyk,homonim,w846635599 (wikidata=Q9170229); Tarnów
+biala_glucholaska,50.31539,17.37902,10,card,Biała Głuchołaska,Q855904,Biała Głuchołaska → Nysa Kłodzka → Odra → Bałtyk,homonim,w1120976715; Głuchołazy
+nysa_klodzka_otmuchow,50.46148,17.18561,10,card,Nysa Kłodzka,Q1455991,Nysa Kłodzka → Odra → Bałtyk,latanie_zbiornik_b,"w1120644763; 2,3 km poniżej Jez. Otmuchowskiego; 2,2 km powyżej Jez. Nyskiego"
+skawa_wadowice,49.87697,19.51040,10,card,Skawa,Q1253322,Skawa → Wisła → Bałtyk,latanie_zbiornik_b,w691288908 poniżej zapory w Świnnej Porębie (Jez. Mucharskie); Dąbrówka 62 m
+olza_cieszyn,49.74777,18.62896,10,card,Olza|Olše / Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 16 m od granicy; linia w316531789 16 m; Młynówka 56 m
+olza_istebna,49.57276,18.89920,10,card,Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c,w1146884598; Olza dalej płynie przez Czechy
+opawa,49.98079,17.85909,10,card,Opawa|Opava / Opawa|Opava,Q577026,Opawa → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 15 m od granicy; linia w264599752 10 m
+izera,50.85666,15.32931,10,card,Izera,Q582675,Izera → Łaba → Morze Północne,morze_polnocne;rzeka_graniczna,polski brzeg 15 m od granicy; linia w298056519 15 m
+jagniecy_potok,50.85419,15.39617,10,card,Jagnięcy Potok,,Jagnięcy Potok → Izera → Łaba → Morze Północne,morze_polnocne,"w164647078; 2,7 km od granicy; dopływ Izery wg topologii OSM"
+czarna_orawa,49.47987,19.69024,10,card,Czarna Orawa,Q9197887,Czarna Orawa → Orawa → Wag → Dunaj → Morze Czarne,morze_czarne;latanie_zbiornik_b,w1086681864; P403 = Jezioro Orawskie (pomijane)
+strwiaz,49.42960,22.59026,10,card,Strwiąż,Q4443559,Strwiąż → Dniestr → Morze Czarne,morze_czarne,w479359248; Ustrzyki Dolne
+parseta_kolobrzeg,54.17538,15.57070,10,card,Parsęta,Q2071851,Parsęta → Bałtyk,ujscie_do_morza,w357803796 (wikidata=Q2071851); Kanał Drzewny 110 m
+odra_szczecin,53.42771,14.56710,10,card,Odra Zachodnia|Odra,Q1810610|Q552,Odra Zachodnia → Odra → Bałtyk,ujscie_do_zalewu,w901625043 przy Wałach Chrobrego; P403 w Wikidata tworzy pętlę (Skośnica); odcinek to side_stream relacji Odry r387605 (bez własnego tagu wikidata) – ciek Odra Q552
+kanal_elblaski,54.05278,19.50839,10,card,Kanał Elbląski,Q5637,Kanał Elbląski → Elbląg → Bałtyk,ujscie_do_zalewu;latanie_zbiornik_b,w35283008 poniżej pochylni; przez Jez. Drużno do rzeki Elbląg
+warta_poznan,52.40728,16.94593,10,card,Warta,Q201823,Warta → Odra → Bałtyk,duza_rzeka,w473343772; Poznań
+bug_wyszkow,52.59269,21.46402,10,card,Bug,Q156237,Bug → Narew → Wisła → Bałtyk,duza_rzeka,w792129108; Wyszków
+wisla_przekop,54.35524,18.94852,10,card,Wisła,Q548,Wisła → Bałtyk,ujscie_do_morza,w408890760 na Przekopie Wisły
+zulawy_row,54.20271,19.09533,10,card,Rów bez nazwy,,,dalszy_bieg_nieustalony,w347473712; izolowana sieć 9 rowów bez nazwy; najbliższy inny ciek 267 m
+bieszczady_bezimienny,49.14978,22.45674,10,card,dopływ Wetlina,,Wetlina → Solinka → San → Wisła → Bałtyk,bezimienny_doplyw,w436989198 waterway=stream; Wetlina 3 odcinki w dół
+mazowsze_row,51.92413,20.95911,10,card,dopływ Jeziorka,,Jeziorka → Wisła → Bałtyk,bezimienny_doplyw,w1183667585 waterway=ditch; Jeziorka 1 odcinek w dół
+brak_wody,51.08000,23.01000,10,none,Marianka,,,brak_w_promieniu;najblizej,"najbliższy ciek Marianka 2,76 km na NNW (azymut 335°); następny inny ciek dalej o >750 m"
+poza_pl_gorlitz,51.15300,14.97000,10,outside,,,,poza_polska,"Görlitz (DE); 1,77 km od granicy"
+poza_pl_cesky_tesin,49.74600,18.62000,10,outside,,,,poza_polska,"Czeski Cieszyn (CZ); 0,62 km od granicy"

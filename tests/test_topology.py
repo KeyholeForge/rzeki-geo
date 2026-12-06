@@ -1,0 +1,188 @@
+"""Topologia i cieki na małych grafach syntetycznych (współrzędne w metrach)."""
+import numpy as np
+import shapely
+
+from rzeki_geo import courses as C
+from rzeki_geo.network import Network
+from rzeki_geo.topology import (LINK_COAST, LINK_GAP_LINE, LINK_GAP_POLY, LINK_LAKE, SEA_BALTIC, patch_gaps,
+                                topo_successors)
+
+
+def W(wid, nodes, pts, **tags):
+    return {"id": wid, "nodes": nodes, "xy": pts, "tags": tags}
+
+
+def net_of(*ways):
+    return Network.build(list(ways))
+
+
+def idx(net, wid):
+    return int(np.flatnonzero(net.way_id == wid)[0])
+
+
+def quiet(*a):
+    pass
+
+
+def test_successor_prefers_same_name_then_named_then_class():
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (100, 0)], waterway="stream", name="A"),
+        W(2, [2, 3], [(100, 0), (200, 0)], waterway="river"),               # wyższa klasa, bez nazwy
+        W(3, [2, 4], [(100, 0), (100, 100)], waterway="ditch", name="B"),   # nazwany rów
+        W(4, [2, 5], [(100, 0), (200, -50)], waterway="stream", name="A"),  # ta sama nazwa
+    )
+    links = topo_successors(net)
+    assert links.succ[idx(net, 1)] == idx(net, 4)
+    net2 = net_of(*[w for w in [
+        W(1, [1, 2], [(0, 0), (100, 0)], waterway="stream", name="A"),
+        W(2, [2, 3], [(100, 0), (200, 0)], waterway="river"),
+        W(3, [2, 4], [(100, 0), (100, 100)], waterway="ditch", name="B")]])
+    assert topo_successors(net2).succ[idx(net2, 1)] == idx(net2, 3)  # nazwany przed wyższą klasą
+
+
+def test_successor_joins_middle_of_main_river_but_not_its_end():
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (500, 0), (1000, 0)], waterway="river", name="R"),
+        W(2, [9, 2], [(500, 300), (500, 0)], waterway="stream"),
+        W(3, [8, 3], [(1000, 300), (1000, 0)], waterway="stream"),  # kończy się na końcu rzeki → brak
+    )
+    links = topo_successors(net)
+    assert links.succ[idx(net, 2)] == idx(net, 1)
+    assert links.succ[idx(net, 3)] == -1
+
+
+def test_gap_a_line_and_polygon_and_lower_class_rejected():
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="river", name="R"),
+        W(2, [3, 4], [(200, 300), (200, 25)], waterway="stream", name="S"),     # 25 m od rzeki → łata
+        W(3, [5, 6], [(400, 300), (400, 45)], waterway="stream", name="T"),     # 45 m, ale 15 m od poligonu
+        W(4, [7, 8], [(600, 300), (600, 60)], waterway="stream"),               # 60 m – za daleko
+        W(5, [9, 10], [(800, -300), (800, -20)], waterway="river", name="Q"),   # rzeka → rów? nie
+        W(6, [11, 12], [(700, -10), (900, -10)], waterway="ditch"),
+    )
+    pieces = np.array([shapely.box(300, -30, 500, 30)], dtype=object)
+    links = topo_successors(net)
+    patch_gaps(net, links, river_pieces=pieces, piece_main=np.array([idx(net, 1)]), log=quiet)
+    assert links.succ[idx(net, 2)] == idx(net, 1) and links.src[idx(net, 2)] == LINK_GAP_LINE
+    assert links.succ[idx(net, 3)] == idx(net, 1) and links.src[idx(net, 3)] == LINK_GAP_POLY
+    assert links.succ[idx(net, 4)] == -1
+    # rzeka Q kończy się 10 m od rowu (niższa klasa), ale 20 m od rzeki R (wyższa/równa) → R
+    assert links.succ[idx(net, 5)] == idx(net, 1)
+
+
+def test_gap_patch_never_creates_cycle():
+    # dwa odcinki o tej samej nazwie, końce blisko siebie: drugi łata się do pierwszego, pierwszy do drugiego
+    # utworzyłby cykl → odrzucony
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (100, 0)], waterway="stream", name="A"),
+        W(2, [3, 4], [(110, 0), (110, 200)], waterway="stream", name="A"),
+        W(3, [4, 5], [(110, 200), (5, 10)], waterway="stream", name="A"),
+    )
+    links = topo_successors(net)
+    stats = patch_gaps(net, links, log=quiet)
+    from rzeki_geo.topology import find_cycles
+    assert not find_cycles(links.succ)
+    assert stats["rejected_cycle"] >= 1
+
+
+def test_coast_and_lake_outflow():
+    lake = shapely.Point(0, 0).buffer(200)
+    net = net_of(
+        W(1, [1, 2], [(-2000, 0), (0, 0)], waterway="stream", name="Do jeziora"),
+        W(2, [3, 4], [(0, 230), (0, 2000)], waterway="stream", name="Odpływ"),  # 30 m od brzegu (za tamą)
+        W(3, [5, 6], [(300, 2000), (300, 4000)], waterway="stream"),            # zaczyna się daleko → nie
+        W(4, [7, 8], [(0, 2000), (0, 4800)], waterway="river", name="R"),
+    )
+    coast = np.array([shapely.LineString([(-5000, 5000), (5000, 5000)])], dtype=object)
+    links = topo_successors(net)
+    patch_gaps(net, links, lakes=np.array([lake], dtype=object), coast=coast, log=quiet)
+    assert links.succ[idx(net, 1)] == idx(net, 2) and links.src[idx(net, 1)] == LINK_LAKE
+    assert links.sea[idx(net, 4)] == SEA_BALTIC and links.src[idx(net, 4)] == LINK_COAST
+
+
+def _courses(net, relations=()):
+    links = topo_successors(net)
+    patch_gaps(net, links, log=quiet)
+    cs, course_of = C.build_courses(net, links, list(relations), log=quiet)
+    C.compute_mouths(net, links, cs, course_of)
+    return links, cs, course_of
+
+
+def test_homonyms_split_and_unnamed_tree():
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (5000, 0)], waterway="river", name="R"),
+        W(2, [10, 11], [(1000, 1000), (1000, 500)], waterway="stream", name="Rudawka"),
+        W(3, [11, 12], [(1000, 500), (1000, 25)], waterway="stream", name="Rudawka"),
+        W(4, [20, 21], [(4000, -1000), (4000, -25)], waterway="stream", name="Rudawka"),  # homonim
+        W(5, [30, 31], [(0, 800), (500, 800)], waterway="ditch"),
+        W(6, [31, 10], [(500, 800), (1000, 1000)], waterway="ditch"),
+        W(7, [32, 31], [(500, 1200), (500, 800)], waterway="ditch"),
+    )
+    links, cs, course_of = _courses(net)
+    rud = {course_of[idx(net, 2)], course_of[idx(net, 3)]}
+    assert len(rud) == 1 and course_of[idx(net, 4)] not in rud
+    ditch = {course_of[idx(net, w)] for w in (5, 6, 7)}
+    assert len(ditch) == 1
+    d = cs[ditch.pop()]
+    assert d.name is None and cs[d.mouth_id].name == "Rudawka"
+    chain, sea = C.chain(cs, d.id)
+    assert [cs[c].name for c in chain] == [None, "Rudawka", "R"] and sea is None  # R bez ujścia
+
+
+def test_relation_and_foreign_wikidata_member_excluded():
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Potok"),
+        W(2, [2, 3], [(1000, 0), (2000, 0)], waterway="stream", name="Kanał", wikidata="Q2"),
+        W(3, [3, 4], [(2000, 0), (3000, 0)], waterway="river", name="Rzeka"),
+    )
+    rel = {"id": 77, "tags": {"type": "waterway", "name": "Potok", "wikidata": "Q1"},
+           "members": [("w", 1, ""), ("w", 2, "")]}
+    links, cs, course_of = _courses(net, [rel])
+    potok = cs[course_of[idx(net, 1)]]
+    assert potok.rel_id == 77 and course_of[idx(net, 2)] != potok.id
+    chain, _ = C.chain(cs, potok.id)
+    assert [cs[c].name for c in chain] == ["Potok", "Kanał", "Rzeka"]
+
+
+def test_detour_through_lock_is_internal():
+    # Kanał → Śluza (inna nazwa) → Kanał → Rzeka: ujściem kanału jest rzeka, nie śluza
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="canal", name="Kanał"),
+        W(2, [2, 3], [(1000, 0), (1100, 0)], waterway="canal", name="Śluza"),
+        W(3, [3, 4], [(1100, 0), (2000, 0)], waterway="canal", name="Kanał"),
+        W(4, [4, 5], [(2000, 0), (3000, 0)], waterway="river", name="Rzeka"),
+    )
+    links, cs, course_of = _courses(net)
+    kanal = cs[course_of[idx(net, 1)]]
+    assert course_of[idx(net, 3)] == kanal.id
+    assert cs[kanal.mouth_id].name == "Rzeka"
+    assert C.break_course_cycles(cs) == 0
+
+
+def test_hints_overrides_polder_and_cycles():
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="ditch"),
+        W(2, [2, 3], [(1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(3, [10, 11], [(0, 500), (1000, 500)], waterway="river", name="Bez ujścia"),
+    )
+    links, cs, course_of = _courses(net)
+    r = cs[course_of[idx(net, 2)]]
+    b = cs[course_of[idx(net, 3)]]
+    r.hints.append(C.MouthHint(-2, "manual", "override"))
+    b.qid = None
+    b.hints.append(C.MouthHint("Q5", "p403", "fallback"))
+    r.qid = "Q5"
+    C.apply_hints(cs)
+    assert r.mouth_id == -2 and r.mouth_source == "manual"
+    assert b.mouth_id == r.id and b.mouth_source == "p403"
+    # reguła Żuław: rów bez nazwy w strefie → nieustalony
+    net.lonlat = [np.array([(19.0, 54.2), (19.01, 54.2)])] * len(net)
+    ditch = cs[course_of[idx(net, 1)]]
+    zone = shapely.box(18.9, 54.1, 19.2, 54.3)
+    assert C.apply_polder_rule(net, cs, [zone], log=quiet) == 1
+    assert ditch.mouth_id is None
+    # cykl ujść
+    b.mouth_id, r.mouth_id = r.id, b.id
+    r.mouth_source = "gap"
+    assert C.break_course_cycles(cs) == 1
+    assert r.mouth_id is None

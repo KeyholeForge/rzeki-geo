@@ -1,0 +1,304 @@
+# rzeki-geo
+
+Budowa bazy cieków Polski dla aplikacji **„Co tu płynie”** – odpowiedź na pytanie „przy jakiej rzece, potoku
+czy rowie stoję i dokąd ta woda płynie”. Repozytorium zawiera:
+
+- **ETL** (`rzeki-geo extract | build | report`): z publicznego wyciągu OpenStreetMap buduje plik SQLite
+  `geo-RRRRMMDD.db` z liniami cieków (indeks R*Tree), poligonami rzek i grafem ujść aż do morza;
+- **moduł wyszukiwania** `rzeki_geo.lookup` (czysty Python, tylko biblioteka standardowa) – rdzeń
+  endpointu `POST /v1/nearby` serwera aplikacji;
+- **rozszerzenia** (`rzeki_geo.enrichers`): Wikidata (QID, ujścia P403), wstępy polskiej Wikipedii i zdjęcia
+  z Commons z podpisem, nazwy z BDOT10k/PRNG (GUGiK), powiązanie ze stacjami IMGW;
+- **ręczne poprawki** w `data/` – część metody tworzenia bazy (ODbL 4.6, patrz niżej).
+
+Kod: licencja MIT (`LICENSE`). Baza wynikowa jest bazą pochodną OpenStreetMap i podlega
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) – © współtwórcy OpenStreetMap. Pozostałe źródła
+i obowiązki – „Źródła danych i podpisy”.
+
+## Uruchomienie
+
+Wymagania: Python ≥ 3.12, [uv](https://docs.astral.sh/uv/), ok. 4 GB RAM (szczyt przy wyciągu).
+
+```sh
+uv sync                                                    # zależności (dodatki etl i bdot, pytest)
+curl -LO https://download.geofabrik.de/europe/poland-latest.osm.pbf
+uv run rzeki-geo extract poland-latest.osm.pbf             # → work/water.osm.pbf, work/extract.pkl
+# opcjonalnie: work/OT_SWRS_L.parquet (BDOT10k) i work/imgw_stations.csv (stacje IMGW) – patrz niżej
+uv run rzeki-geo build                                     # → out/geo-RRRRMMDD.db
+uv run rzeki-geo report out/geo-RRRRMMDD.db                # miary jakości, czasy, lista testowa
+uv run rzeki-geo query out/geo-RRRRMMDD.db 52.2846 20.9708 --accuracy 10   # jak /v1/nearby
+uv run rzeki-geo query out/geo-RRRRMMDD.db --key r18893396                 # karta cieku po kluczu
+uv run rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER # na razie tylko wypisuje polecenia rsync
+uv run pytest                                              # testy
+```
+
+Opcje `build`: `--work`, `--data`, `--out`, `--version RRRRMMDD`, `--enricher moduł` (własne rozszerzenia, niżej).
+Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` (plik `--bdot`, domyślnie
+`work/OT_SWRS_L.parquet`), `wikidata` i `wikipedia` (sieć albo pamięć podręczna w `work/wikidata/`,
+`work/wikipedia/`, ważna 30 dni), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
+`--no-bdot`, `--no-wikidata`, `--no-wikipedia`, `--no-imgw`, `--no-images`; `--offline` – Wikidata i Wikipedia
+tylko z pamięci podręcznej; `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
+(`file,author`; pusty autor = nie pokazywać).
+
+## Kroki ETL
+
+1. **Wyciąg** (`extract.py`). pyosmium, filtry w C++ (`TagFilter` + `BackReferenceWriter`):
+   linie `waterway=river|stream|canal|tidal_channel|ditch|drain`, relacje `type=waterway`, poligony
+   `natural=water` i `waterway=riverbank`, linia brzegu `natural=coastline`, granica Polski
+   (`ISO3166-1=PL`, `admin_level=2`). Drugi przebieg składa geometrię (węzły, multipoligony) do
+   `work/extract.pkl`.
+2. **Cieki** (`courses.py`): (1) relacja `type=waterway` – członkowie z rolą `""`, `main_stream`, `side_stream`
+   (bez `tributary`; odcinek z własnym tagiem `wikidata` innym niż relacji to osobny ciek); (2) spójne ciągi
+   odcinków o tej samej nazwie (`name:pl`, potem `name`) – rozdziela homonimy; ciągi łączą się też przez łaty
+   luk i krótkie wtrącenia innego cieku (śluza, bezimienny kawałek; ≤ 30 odcinków, ≤ 3 km); (3) bez nazwy:
+   drzewa spływu – bezimienny odcinek łączy się z następnikiem tego samego rodzaju i też bez nazwy, więc każdy
+   taki ciek ma jedno wyjście.
+3. **Topologia** (`topology.py`, `courses.py`). Kierunek = kierunek rysunku OSM. Następnik odcinka to odcinek
+   zawierający jego ostatni węzeł: ta sama nazwa → nazwany → wyższa klasa (rzeka > kanał > strumień >
+   rów odwadniający > rów). Łatanie luk dla końców bez następnika, od najpewniejszych:
+   - (a) linia tej samej nazwy, wyższej lub równej klasy ≤ 30 m, albo poligon rzeki (jego główna linia)
+     tej samej nazwy lub wyższej klasy ≤ 30 m (Rudawka → krawędź poligonu Wisły);
+   - brzeg morza ≤ 500 m → Bałtyk;
+   - (b) koniec w poligonie `natural=water` (stykające się poligony łączone w zespoły) → odpływ: odcinek
+     zaczynający się przy jeziorze – także za tamą, do `0,1·√powierzchni`, maks. 300 m – i oddalający się od
+     niego (Skawa przez Jezioro Mucharskie);
+   - (e) początek odcinka tej samej nazwy ≤ 1 km;
+   - łata, która utworzyłaby cykl, jest odrzucana (bierzemy kolejnego kandydata).
+
+   Ujście cieku = cel jego „głównego” wyjścia (tego, do którego spływa największa długość cieku). Potem:
+   rozszerzenia `pre_chain` (Wikidata P403 itd.), (d) ręczne poprawki `data/course_overrides.csv`,
+   **reguła Żuław** (`data/polder_zones.csv`: rowy i cieki bez nazwy z wyjściem w strefie polderów – „dalszy
+   bieg nieustalony”, chyba że ujście pochodzi z P403 lub poprawek), pomijanie łączników w ujściu
+   (`data/chain_connectors.csv`: „Odra → Bałtyk”, nie „Odra → Kanał Piastowski → Świna → Bałtyk”), rozcięcie
+   cykli ujść. Wynik: `course.mouth_id` (id cieku; −1 Bałtyk, −2 Morze Północne, −3 Morze Czarne; `NULL` =
+   „dalszy bieg nieustalony” – nigdy nie zgadujemy).
+4. **Wikidata i Wikipedia** (`enrichers/wikidata.py`, `enrichers/wikipedia.py`) – patrz „Rozszerzenia wbudowane”.
+5. **Stacje IMGW** (`enrichers/imgw.py`).
+7. **BDOT10k/PRNG** (`enrichers/bdot.py`) – działa przed krokiem 3 (nazwa odcinka wpływa na topologię i cieki).
+6. **Baza** (`build.py`): fragmenty linii ≤ ~500 m po uproszczeniu 3 m (Douglas–Peucker w EPSG:2180),
+   poligony rzek pocięte siatką 2 km, odcinki do 3 km za granicą (mapka przy granicy). Miary jakości trafiają
+   do `meta.quality`, a `rzeki-geo report` je drukuje.
+
+### Pliki `data/`
+
+| Plik | Zawartość |
+|---|---|
+| `course_overrides.csv` | ręczne ujścia: `course,lat,lon,mouth,mouth_lat,mouth_lon,note`; ciek wskazany nazwą i punktem ≤ 5 km (albo `way:<id>`, `rel:<id>`); `mouth` = `sea:baltic\|north\|black`, `foreign:<klucz>`, `none` albo nazwa cieku z `mouth_lat,mouth_lon` |
+| `foreign_courses.csv` | cieki za granicą bez geometrii (Łaba, Dunaj, Niemen, Pregoła…) domykające łańcuchy; `mouth` jak wyżej albo `"nazwa@lat,lon"` |
+| `chain_connectors.csv` | krótkie łączniki i cieśniny w ujściu, które nie są ogniwami łańcucha |
+| `polder_zones.csv` | strefy polderów (WKT, lon lat) dla reguły Żuław |
+
+Każdy wiersz to „zmiana w bazie” w rozumieniu ODbL 4.6 – dlatego te pliki są publiczne.
+
+## Schemat bazy `geo-RRRRMMDD.db`
+
+```
+meta(key PK, value)   -- schema_version, version, osm_timestamp, built_at, rzeki_geo_commit, attribution,
+                      -- attribution_bdot („Źródło: BDOT10k, PRNG – GUGiK”, gdy krok 7 działał),
+                      -- sources (JSON: źródło → nazwa, licencja, podpis), boundary (JSON: base64 poligonów
+                      -- granicy z buforem 500 m), params, quality, etl_stats (JSON, z liczbami rozszerzeń)
+course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind /*river|stream|canal|ditch|drain*/,
+       mouth_id /*id | -1 | -2 | -3 | NULL*/, qid, plwiki_title, length_km,
+       name_source /*osm|osm+bdot|bdot|wikidata|manual*/, mouth_source /*osm|gap|p403|manual*/,
+       mphp_id /*IDENTYFIKATORMPHP z BDOT10k*/)
+summary(course_id PK, text, plwiki_title, revision)                 -- wstępy Wikipedii (CC BY-SA 4.0)
+image(course_id PK, url, width, height, page, title, author, license, license_url)  -- zdjęcia z Commons
+frag(id PK, course_id, flags, geom BLOB) + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
+water_poly(id PK, course_id, geom BLOB) + water_poly_idx USING rtree(...)
+course_station(course_id, station_id, distance_m, on_course)
+```
+
+- `course.name_source`: `bdot` – nazwa tylko z BDOT10k/PRNG; `osm+bdot` – nazwa z OSM, ale część odcinków
+  bezimiennych w OSM dołączyła do cieku dzięki nazwie z BDOT10k; `wikidata` – polska forma z Wikidata zamiast
+  dwujęzycznej nazwy OSM („Olše / Olza” → „Olza”; nazwa OSM zostaje w `alt_names`). Dla `bdot` i `osm+bdot`
+  `lookup` dokłada do pola `attribution` odpowiedzi podpis GUGiK.
+- `course.key`: QID → `r<id relacji>` → `w<najmniejszy id odcinka>` (nazwane bez relacji; mniej stabilny) →
+  `x-…` (cieki zagraniczne) → `NULL` (bez nazwy – nieobserwowalne).
+- `frag.flags`: bit 0 – pod ziemią (`tunnel≠no`, `covered=yes`, `location=underground`); bit 1 – środek
+  fragmentu w poligonie rzeki; bity 2–4 – rodzaj odcinka OSM (0 river, 1 stream, 2 canal, 3 ditch, 4 drain).
+- **Kodowanie geometrii** (`encoding.py`): współrzędne skwantowane do 1e-5° (`round(v·100000)`), linia to
+  ciąg `int32 LE`: `lon0, lat0, dlon1, dlat1, …` (pierwszy punkt bezwzględnie, dalej różnice; 8 B na punkt).
+  Poligon: `uint32` liczba pierścieni, dla każdego `uint32` liczba punktów i punkty jak w linii (bez
+  powtórzonego punktu zamykającego); pierwszy pierścień zewnętrzny, dalej dziury.
+
+## Wyszukiwanie (`rzeki_geo.lookup`)
+
+```python
+from rzeki_geo.lookup import GeoDB
+db = GeoDB("geo-current.db")                  # read-only, cache_size 32 MB, połączenie na wątek
+res = db.nearby(lat, lon, accuracy_m)         # dict → JSON odpowiedzi /v1/nearby
+card = db.course("r18893396")                 # /v1/courses/{key}
+```
+
+Moduł niczego nie zapisuje ani nie loguje; wyjątki nie zawierają współrzędnych. Promienie (§ 1.1 architektury):
+
+| Parametr | Wartość |
+|---|---|
+| promień kandydatów `R` | `clamp(2 × accuracy_m, 150 m, 1000 m)`; bez `accuracy_m` (pinezka) 150 m |
+| odległość | do lustra wody: punkt w poligonie rzeki = 0 m, inaczej min(linia, krawędź poligonu) |
+| `card` | 1 kandydat albo `d2 − d1 > max(25 m, accuracy_m)`, przy `accuracy_m ≤ 100 m` |
+| `list` | pozostałe (maks. 5, rosnąco); przy `accuracy_m > 100 m` zawsze lista |
+| `none` + `nearest` | nic w `R`; najbliższy ciek do 5 km z azymutem i kierunkiem (N, NE, …) |
+| `outside` | poza granicą Polski z buforem 500 m (rzeki graniczne działają z obu brzegów) |
+| mapka | fragmenty ≤ 2 km; rowy bez nazwy ≤ 1 km; linie jako encoded polyline (precyzja 5) |
+
+Kandydat zawiera m.in. `key`, `name`, `display_name` („Rów bez nazwy”…), `kind`, `distance_m`, `underground`,
+`surface_distance_m` (do najbliższego odcinka na powierzchni), `chain` (kolejne cieki w dół), `sea`
+(`baltic|north|black` albo `null` = „dalszy bieg nieustalony”), `tributary_of` („dopływ X” dla bezimiennych),
+`nearest_named` (gdy łańcuch się urywa), `stations`, `summary` (tekst, tytuł, rewizja, adres artykułu, licencja),
+`image` (adres miniatury, strona pliku, autor, licencja z linkiem), `name_source`, `mphp_id`. Pole `attribution`
+odpowiedzi to podpis OSM, a gdy w odpowiedzi jest ciek z nazwą z BDOT10k – także „Źródło: BDOT10k, PRNG – GUGiK”. Mapka: `map.courses[]` i `map.lines[]`
+(`c` – indeks w `courses`, `f` – `frag.flags`, `p` – polyline).
+
+## Punkt rozszerzeń (kroki 3c, 4, 5, 7)
+
+Rozszerzenie to moduł Pythona z funkcjami `pre_topology(ctx)`, `pre_chain(ctx)` i/lub `post_chain(ctx)`,
+uruchamiany przez `rzeki-geo build --enricher pakiet.modul` (`ctx`: `rzeki_geo.enrich.EnrichContext`;
+`ctx.options` – opcje `build`, `ctx.shared` – wymiana danych między rozszerzeniami, `ctx.stats` → `meta.etl_stats`).
+
+```
+sieć odcinków → pre_topology(ctx) → następniki i łaty → cieki z OSM → ujścia z OSM i łat → pre_chain(ctx)
+→ wskazówki ujść (P403) i poprawki ręczne → reguła Żuław → łączniki → rozcięcie cykli → klucze (QID)
+→ post_chain(ctx) → zapis bazy
+```
+
+| Faza | Metoda `ctx` | Działanie |
+|---|---|---|
+| `pre_topology` | `net`, `relations`, `set_way_name(w, nazwa, source, mphp=None)` | nazwa (i ID MPHP) odcinka OSM z innego źródła |
+| każda | `add_source(klucz, name=…, license=…, attribution=…)` | wpis do `meta.sources` |
+| obie | `iter_courses(named_only=False)`, `courses[id]` | cieki (`Course`: `id, name, alt_names, kind, rel_id, osm_wikidata` – `Counter` tagów `wikidata` z relacji i odcinków ważony długością, `length_m`, `mouth_id`, `mouth_source`, `qid`) |
+| obie | `course_lines_lonlat(id)`, `course_lines_xy(id)` | pełna geometria cieku (lon/lat albo metry EPSG:2180) |
+| obie | `find_course(nazwa, lat, lon, max_m=5000)`, `chain(id)` | wyszukanie cieku; łańcuch ujść |
+| `pre_chain` | `set_qid(id, qid)` | QID (staje się kluczem `course.key`) |
+| `pre_chain` | `set_name(id, nazwa, source)` | nazwa z innego źródła (`bdot`, `wikidata`, `manual`); nazwa OSM trafia do `alt_names` |
+| obie | `set_plwiki_title(id, tytuł)` | tytuł artykułu plwiki |
+| `pre_chain` | `add_foreign_course(nazwa, qid)` | ciek zagraniczny bez geometrii (cel P403 spoza Polski) |
+| `pre_chain` | `add_mouth_hint(id, target, source="p403", mode="fallback")` | `target`: id cieku, `"Q…"` (rozwiązywany po QID), −1/−2/−3 albo `None`; `mode="fallback"` – tylko gdy ujście z OSM jest nieustalone, `"override"` – zastępuje je (np. Żuławy, gdy kierunek przeczy P403). Poprawki ręczne wygrywają zawsze |
+| `post_chain` | `set_summary(id, text, plwiki_title, revision)` | wiersz `summary` |
+| `post_chain` | `set_image(id, {url, width, height, page, title, author, license, license_url})` | wiersz `image` |
+| `post_chain` | `add_station(id, station_id, distance_m, on_course)` | wiersz `course_station` |
+
+Wskazówka P403 (i każda inna poza ręczną), po której łańcuch wróciłby do tego samego cieku, jest odrzucana
+(pętla Odra ↔ Zalew Szczeciński ↔ Skośnica); pozostałe cykle rozcina krok „rozcięcie cykli”.
+
+## Rozszerzenia wbudowane
+
+**`bdot` – krok 7, nazwy z BDOT10k/PRNG** (`pre_topology`, dodatek `rzeki-geo[bdot]` = pyarrow). Linie klasy
+`OT_SWRS_L` (rzeki i strumienie) z nazwą lub `IDENTYFIKATORMPHP` próbkujemy co 20 m; każdą próbkę przypisujemy do
+najbliższego odcinka OSM (także nazwanego) w promieniu 25 m. Odcinek OSM bez nazwy i spoza nazwanej relacji dostaje
+nazwę, której próbki pokrywają ≥ 50 % jego długości (dłuższy wspólny odcinek), jeśli druga nazwa pokrywa < 25 %
+(jednoznaczność); tak samo ID MPHP. Rów biegnący obok nazwanej rzeki nie przejmuje jej nazwy, bo próbki trafiają do
+rzeki. Nazwa z BDOT10k działa jak nazwa OSM: łączy odcinki w cieki i dołącza bezimienne kawałki do nazwanych cieków.
+
+**`wikidata` – kroki 3(c) i 4** (`pre_chain`). SPARQL do `query.wikidata.org` (ogólny User-Agent
+`rzeki-geo/<wersja> (+https://cotuplynie.pl)`, przerwa między zapytaniami): wszystkie cieki w Polsce
+(`P17 = Q36`, `P31` – podklasa „ciek wodny” Q355304) z etykietą i aliasami pl, P625, P403, artykułem plwiki i P18;
+do tego elementy z tagów OSM spoza tej listy i cele P403 (rekurencyjnie). Dopasowanie: (1) tag `wikidata` relacji
+albo odcinków OSM; (2) inaczej nazwa lub inna nazwa cieku = etykieta lub alias **i** punkt P625 ≤ 2 km od całej
+geometrii cieku; kilku kandydatów → jedyny, którego P403 zgadza się z ujściem z OSM; dalej niejednoznaczne → bez
+QID. P403 daje wskazówkę `fallback` dla cieków bez ujścia z OSM, a `override` dla uchodzących do bezimiennego kikuta,
+który nigdzie nie dochodzi. Jeziora, zalewy i zatoki w P403 pomijamy (idziemy dalej po ich P403/P201); morza:
+Q545 → Bałtyk, Q1693 → Morze Północne, Q166 → Morze Czarne. Rzeka zagraniczna spoza `foreign_courses.csv` staje się
+ciekiem bez geometrii (klucz = QID). Wyniki: `work/wikidata/wikidata.json`.
+
+**`wikipedia` – krok 4** (`post_chain`). Wstępy przez REST
+`https://pl.wikipedia.org/api/rest_v1/page/summary/{tytuł}` (bez stron ujednoznaczniających) z tytułem i numerem
+rewizji do podpisu CC BY-SA 4.0. Zdjęcia: plik P18, `extmetadata` z Commons; przechodzą tylko domena publiczna, CC0,
+CC BY / CC BY-SA i {{Attribution}} z czytelnym autorem (odrzucane: pliki niewolne, z ograniczeniami, bez wymaganego
+autora, z autorstwem > 100 znaków); adresy e-mail wycinane z podpisu; miniatura 960 px bez kadrowania. Te same
+reguły co w serwerze aplikacji – czego nie da się podpisać, nie pokazujemy. Pamięć podręczna: `work/wikipedia/`.
+
+**`imgw` – krok 5** (`post_chain`). Plik CSV stacji (niżej). Powiązanie: QID stacji = QID cieku (najbliższy ciek
+z tym QID, ≤ 2 km), inaczej nazwa rzeki z IMGW = nazwa cieku i wodowskaz ≤ 300 m od linii cieku.
+
+### Stacje IMGW (`work/imgw_stations.csv`)
+
+```
+station_id,name,river,lat,lon,wikidata_qid
+149180020,Chałupki,Odra,49.9219,18.3278,Q552
+```
+
+`river` – nazwa cieku z IMGW, `wikidata_qid` – QID rzeki (puste, gdy nieznany). `rzeki-geo` nie czyta bazy serwera
+aplikacji; plik eksportuje serwer, np. (w katalogu backendu z tabelami `stations` i `rivers`):
+
+```sh
+uv run python - data/local/hydro.db > ../rzeki-geo/work/imgw_stations.csv <<'PY'
+import csv, sqlite3, sys
+from rzeki import rivers
+con = sqlite3.connect(sys.argv[1])
+qid = dict(con.execute("SELECT river_key, wikidata_qid FROM rivers"))
+w = csv.writer(sys.stdout)
+w.writerow(["station_id", "name", "river", "lat", "lon", "wikidata_qid"])
+for sid, name, river, lat, lon in con.execute("SELECT id, name, water_body, lat, lon FROM stations "
+        "WHERE water_body_kind IN ('river', 'canal') AND lat IS NOT NULL ORDER BY id"):
+    w.writerow([sid, name, rivers.river_name(sid, river), lat, lon, qid.get(rivers.river_key(sid, river), "")])
+PY
+```
+
+Lista stacji pochodzi z publicznych danych IMGW-PIB (danepubliczne.imgw.pl); baza geo zawiera tylko identyfikatory
+stacji i odległości, bez pomiarów.
+
+### BDOT10k (`work/OT_SWRS_L.parquet`)
+
+BDOT10k jest bezpłatny i dostępny bez rejestracji w serwisie GUGiK
+[Geoportal – Baza Danych Obiektów Topograficznych (BDOT10k)](https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/)
+(pobieranie danych). Potrzebna jest klasa `OT_SWRS_L` (rzeki i strumienie, z atrybutami `NAZWA` z PRNG
+i `IDENTYFIKATORMPHP`) dla całej Polski w EPSG:2180 jako GeoParquet (kolumny `NAZWA`, `IDENTYFIKATORMPHP`, `GEOM`
+w WKB). Paczki powiatowe lub wojewódzkie w GML można złączyć i przekonwertować np. poleceniem
+`ogr2ogr -f Parquet OT_SWRS_L.parquet <plik OT_SWRS_L>.xml` (GDAL ≥ 3.8). Pomiar niżej: plik krajowy, 506 tys.
+linii.
+
+## Źródła danych i podpisy
+
+| Źródło | Licencja | Obowiązek | W bazie |
+|---|---|---|---|
+| OpenStreetMap | ODbL 1.0 | atrybucja; baza pochodna → metoda (to repozytorium, ODbL 4.6) | `meta.attribution`, pole `attribution` odpowiedzi |
+| Wikidata (QID, P403, P625, aliasy) | CC0 1.0 | brak (podajemy źródło) | `meta.sources.wikidata` |
+| polska Wikipedia (wstępy) | CC BY-SA 4.0 | tytuł i link do artykułu, autorzy (historia), licencja, informacja o fragmencie | `summary` (tytuł, rewizja); podpis składa aplikacja |
+| Wikimedia Commons (zdjęcia) | per plik: PD, CC0, CC BY, CC BY-SA | autor, licencja z linkiem, strona pliku | `image` |
+| BDOT10k, PRNG (GUGiK) | bez licencji (art. 40c ust. 5 PGiK), bezpłatne (art. 40a ust. 2 pkt 1 lit. b i h) | **podanie źródła: „Źródło: BDOT10k, PRNG – GUGiK”** (art. 40c ust. 3) | `meta.attribution_bdot`, `meta.sources.bdot`, `course.name_source` = `bdot`/`osm+bdot` |
+| IMGW-PIB (lista stacji) | Regulamin danepubliczne.imgw.pl | źródło przy danych pomiarowych (pokazuje serwer aplikacji) | `course_station` (tylko identyfikatory) |
+
+Warstw MPHP Wód Polskich nie używamy; `mphp_id` to atrybut obiektu BDOT10k.
+
+## Testy
+
+`uv run pytest`: kodowanie, topologia na małych grafach, lookup na syntetycznej bazie, a gdy istnieją
+`tests/geo_points.csv` i zbudowana baza (`out/geo-*.db` albo `RZEKI_GEO_DB`) – lista testowa § 7.3
+(`tests/geo_points.md`; QID sprawdzany, gdy baza ma QID).
+
+## Pomiar (2026-12-06, Mac, `poland-latest.osm.pbf` z 2026-12-04, wszystkie rozszerzenia)
+
+| Miara | Bez rozszerzeń (0.1) | Z rozszerzeniami (0.2) |
+|---|---|---|
+| wyciąg (`extract`) | 138 s, szczyt 3,5 GB RAM; 913 620 linii, 3631 relacji, 319 068 poligonów | bez zmian |
+| budowa (`build`) | 58 s | 140 s z pamięcią podręczną (`--offline`); pierwsza budowa ok. 30 min (Wikidata, 1,9 tys. wstępów, 1,2 tys. zdjęć) |
+| baza | 160,7 MB; 195 612 cieków | 162,6 MB; 204 388 cieków (1 264 590 fragmentów) |
+| cieki z QID / ze wstępem / ze zdjęciem | – | 2564 (1526 z tagu OSM, 1038 z nazwy i P625) / 2064 / 1256 |
+| BDOT10k: nazwane odcinki OSM | – | 21 507 odcinków, 10,5 tys. km (bezimiennych: rzeki 48,7 %, kanały 15,2 %, strumienie 8,8 %, rowy odwadniające 4,0 %, rowy 3,0 %); ID MPHP dla 58 165 odcinków; 2805 cieków z nazwą tylko z BDOT |
+| stacje IMGW powiązane | – | 812 z 837 (767 przez QID, 45 przez nazwę) |
+| wskazówki P403 / ręczne poprawki ujść | – / 13 | 210 (188 `fallback`, 22 `override`, 3 odrzucone – pętle) / 0 |
+| nazwane rzeki → morze | 97,7 % długości (próg 97 %) | 98,3 % |
+| nazwane strumienie → morze | 95,6 % (próg 93 %) | 95,3 % (o 5,9 tys. km więcej nazwanych strumieni) |
+| nazwane kanały → morze | 88,4 % | 88,7 % |
+| bezimienne strumienie z „dopływ X” | 90,3 % (próg 90 %) | 91,2 % |
+| rowy / rowy odwadniające bez nazwy z „dopływ X” | 50,3 % / 64,9 % | 51,4 % / 65,8 % |
+| `nearby` (1000 losowych punktów, z mapką) | p50 0,4 ms, p95 1,5 ms; JSON p50 3,8 kB, p95 17,5 kB | p50 0,4 ms, p95 1,6 ms; JSON p50 4,2 kB, p95 18,9 kB |
+| lista testowa (z QID) | 32/32 (bez QID) | 32/32 |
+
+## Znane ograniczenia
+
+- Zapytanie o listę cieków w Wikidata trwa blisko limitu 60 s usługi WDQS i bywa ucinane – klient ponawia
+  (do 4 razy); wynik trzymamy 30 dni w `work/wikidata/`.
+- Cieki, których element Wikidata nie ma P625 ≤ 2 km od linii w Polsce (współrzędne tylko ujścia za granicą), nie
+  dostają QID z nazwy; dla cieków z urwanym łańcuchem szukamy jeszcze po etykiecie poza `P17 = Q36` (Rominta).
+- Odcinek o innej nazwie należący do relacji innego cieku (Odra Zachodnia jako `side_stream` relacji Odry) jest
+  częścią tego cieku i ma jego QID.
+- Jeziora bez narysowanego odpływu (Jezioro Obrzańskie dla Środkowego Kanału Obry, staw na Odrzysku)
+  urywają łańcuch.
+- Połowa długości rowów bez nazwy nie ma „dopływ X”: izolowane sieci melioracyjne bez połączenia w OSM.
+- Strefa Żuław w `polder_zones.csv` jest przybliżona.
+- Kierunek odcinka bierzemy z rysunku OSM; błędnie narysowane odcinki dają złe ujście (cykle są rozcinane).
+- 25 z 837 stacji IMGW zostaje bez powiązania: wodowskaz dalej niż 2 km od cieku z tym QID (rzeka przepływa przez
+  jezioro albo jest w OSM pocięta na kilka cieków: Krutynia w Spychowie, Netta w Raczkach) lub mały ciek ma w OSM
+  inną nazwę niż w IMGW.

@@ -1,0 +1,231 @@
+"""Krok 6 ETL: zapis bazy ``geo-RRRRMMDD.db`` (schemat § 4.1 architektury v4).
+
+Tabele::
+
+    meta(key PK, value)
+    course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind, mouth_id, qid, plwiki_title, length_km,
+           name_source, mouth_source, mphp_id)
+    summary(course_id PK, text, plwiki_title, revision)
+    image(course_id PK, url, width, height, page, title, author, license, license_url)
+    frag(id PK, course_id, flags, geom BLOB)  + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
+    water_poly(id PK, course_id, geom BLOB)   + water_poly_idx USING rtree(...)
+    course_station(course_id, station_id, distance_m, on_course)
+
+``frag.flags``: bit 0 – odcinek podziemny (``tunnel=*``, ``covered=yes``, ``location=underground``);
+bit 1 – środek fragmentu leży w poligonie rzecznym; bity 2–4 – rodzaj odcinka OSM (indeks w
+``network.KINDS``: 0 river, 1 stream, 2 canal, 3 ditch, 4 drain). Kodowanie geometrii: ``encoding``.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import os
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import shapely
+from shapely import STRtree
+
+from . import encoding as enc
+from .network import KIND_CODE
+from .pipeline import SIMPLIFY_M, State
+from .quality import measure
+
+SCHEMA_VERSION = 1
+FRAG_MAX_M = 500.0
+BORDER_KEEP_M = 3000.0      # odcinki do 3 km za granicą zostają (mapka przy granicy)
+BOUNDARY_BUFFER_M = 500.0   # punkt ≤ 500 m za granicą nie jest jeszcze „poza Polską” (rzeki graniczne)
+ATTRIBUTION = ("Zawiera informacje z OpenStreetMap (© współtwórcy OpenStreetMap) udostępniane na licencji ODbL 1.0 "
+               "– https://www.openstreetmap.org/copyright. Metoda budowy bazy: publiczne repozytorium rzeki-geo.")
+
+SCHEMA = """
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE course(
+    id INTEGER PRIMARY KEY,
+    key TEXT UNIQUE,
+    name TEXT,
+    alt_names TEXT,
+    kind TEXT NOT NULL,
+    mouth_id INTEGER,
+    qid TEXT,
+    plwiki_title TEXT,
+    length_km REAL,
+    name_source TEXT,
+    mouth_source TEXT,
+    mphp_id TEXT
+);
+CREATE TABLE summary(course_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
+CREATE TABLE image(course_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
+                   title TEXT, author TEXT, license TEXT NOT NULL, license_url TEXT);
+CREATE TABLE frag(id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, flags INTEGER NOT NULL, geom BLOB NOT NULL);
+CREATE VIRTUAL TABLE frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
+CREATE TABLE water_poly(id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, geom BLOB NOT NULL);
+CREATE VIRTUAL TABLE water_poly_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
+CREATE TABLE course_station(course_id INTEGER NOT NULL, station_id TEXT NOT NULL, distance_m REAL,
+                            on_course INTEGER NOT NULL);
+"""
+INDEXES = """
+CREATE INDEX course_qid ON course(qid);
+CREATE INDEX course_station_course ON course_station(course_id);
+"""
+
+
+def _git_commit() -> str:
+    here = Path(__file__).resolve().parent
+    try:
+        rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=here, capture_output=True, text=True,
+                             check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=here, capture_output=True, text=True).stdout
+        return rev + ("-dirty" if dirty.strip() else "")
+    except Exception:
+        return "unknown"
+
+
+def make_frags(st: State, keep: np.ndarray):
+    """Fragmenty ≤ ``FRAG_MAX_M`` po uproszczeniu ``SIMPLIFY_M``: lista (course_id, flags, blob, bbox)."""
+    net = st.net
+    idx = np.flatnonzero(keep)
+    lines = shapely.simplify(np.array([shapely.linestrings(net.xy[i]) for i in idx], dtype=object), SIMPLIFY_M)
+    coords, owner = shapely.get_coordinates(lines, return_index=True)
+    lon, lat = st.to_lonlat.transform(coords[:, 0], coords[:, 1])
+    ll = np.column_stack([lon, lat])
+    bounds = np.flatnonzero(np.diff(owner)) + 1
+    starts = np.concatenate([[0], bounds])
+    ends = np.concatenate([bounds, [len(owner)]])
+    out = []
+    for k, (a, b) in enumerate(zip(starts, ends)):
+        w = int(idx[owner[a]])
+        xy = coords[a:b]
+        seg = np.hypot(*np.diff(xy, axis=0).T)
+        base_flags = (1 if net.underground[w] else 0) | (KIND_CODE[net.kind[w]] << 2)
+        cid = int(st.course_of[w])
+        i0, acc = 0, 0.0
+        for j, s in enumerate(seg):
+            if acc + s > FRAG_MAX_M and j > i0:
+                out.append((cid, base_flags, ll[a + i0:a + j + 1], xy[i0:j + 1]))
+                i0, acc = j, 0.0
+            acc += s
+        out.append((cid, base_flags, ll[a + i0:b], xy[i0:]))
+    return out
+
+
+def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Path:
+    t0 = time.monotonic()
+    version = version or dt.date.today().strftime("%Y%m%d")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"geo-{version}.db"
+    tmp = path.with_suffix(".db.tmp")
+    if tmp.exists():
+        tmp.unlink()
+    net = st.net
+
+    # zasięg: Polska + BORDER_KEEP_M
+    keep = np.ones(len(net), bool)
+    boundary_blobs = []
+    if st.boundary is not None:
+        from .pipeline import transformers, _to_xy
+        fwd, _ = transformers()
+        fwd_xy = _to_xy(fwd)
+        bxy = shapely.transform(st.boundary, fwd_xy)
+        zone = shapely.buffer(bxy, BORDER_KEEP_M)
+        shapely.prepare(zone)
+        lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+        keep = shapely.intersects(zone, lines)
+        b = shapely.simplify(shapely.buffer(bxy, BOUNDARY_BUFFER_M), 100.0)
+        b = shapely.transform(b, lambda c: np.column_stack(st.to_lonlat.transform(c[:, 0], c[:, 1])))
+        for poly in shapely.get_parts(b):
+            rings = [list(poly.exterior.coords)] + [list(r.coords) for r in poly.interiors]
+            boundary_blobs.append(base64.b64encode(enc.encode_polygon(rings)).decode())
+    log(f"build: odcinków w zasięgu {keep.sum()} z {len(net)}")
+
+    frags = make_frags(st, keep)
+    # bit 1: środek fragmentu w poligonie rzecznym
+    mids = shapely.points(np.array([xy[len(xy) // 2] if len(xy) > 2 else xy.mean(axis=0) for _, _, _, xy in frags]))
+    in_poly = np.zeros(len(frags), bool)
+    if len(st.pieces):
+        pi, _ = STRtree(st.pieces).query(mids, predicate="within")
+        in_poly[np.unique(pi)] = True
+    # porządek przestrzenny (lepsza lokalność stron bazy)
+    centers = np.array([ll.mean(axis=0) for _, _, ll, _ in frags])
+    cell = np.floor(centers / 0.05).astype(np.int64)
+    order = np.lexsort((centers[:, 0], centers[:, 1], cell[:, 0], cell[:, 1]))
+    log(f"build: {len(frags)} fragmentów ({time.monotonic() - t0:.0f} s)")
+
+    con = sqlite3.connect(tmp)
+    con.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA page_size=4096;")
+    con.executescript(SCHEMA)
+    rows, idx_rows = [], []
+    for fid, k in enumerate(order, start=1):
+        cid, flags, ll, _ = frags[k]
+        flags |= 2 if in_poly[k] else 0
+        rows.append((fid, cid, flags, enc.encode_line(ll)))
+        idx_rows.append((fid, float(ll[:, 0].min()), float(ll[:, 0].max()), float(ll[:, 1].min()),
+                         float(ll[:, 1].max())))
+    con.executemany("INSERT INTO frag VALUES (?,?,?,?)", rows)
+    con.executemany("INSERT INTO frag_idx VALUES (?,?,?,?,?)", idx_rows)
+    used_courses = {r[1] for r in rows}
+
+    # poligony rzeczne (kawałki z przypisanym ciekiem)
+    prow, pidx = [], []
+    sel = np.flatnonzero(st.piece_course >= 0)
+    if len(sel):
+        polys = shapely.transform(st.pieces[sel], lambda c: np.column_stack(st.to_lonlat.transform(c[:, 0], c[:, 1])))
+        for pid, (k, poly) in enumerate(zip(sel, polys), start=1):
+            rings = [list(poly.exterior.coords)] + [list(r.coords) for r in poly.interiors]
+            blob = enc.encode_polygon(rings)
+            if not blob:
+                continue
+            x0, y0, x1, y1 = poly.bounds
+            prow.append((pid, int(st.piece_course[k]), blob))
+            pidx.append((pid, x0, x1, y0, y1))
+    con.executemany("INSERT INTO water_poly VALUES (?,?,?)", prow)
+    con.executemany("INSERT INTO water_poly_idx VALUES (?,?,?,?,?)", pidx)
+
+    crow = []
+    for c in st.courses:
+        crow.append((c.id, c.key, c.name, json.dumps(c.alt_names, ensure_ascii=False) if c.alt_names else None,
+                     c.kind, c.mouth_id, c.qid, c.plwiki_title, round(c.length_m / 1000, 3), c.name_source,
+                     c.mouth_source, c.mphp_id))
+    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", crow)
+    con.executemany("INSERT INTO summary VALUES (?,?,?,?)",
+                    [(cid, s.text, s.plwiki_title, s.revision) for cid, s in st.ctx.summaries.items()])
+    con.executemany("INSERT INTO image VALUES (?,?,?,?,?,?,?,?,?)",
+                    [(cid, i["url"], i.get("width"), i.get("height"), i["page"], i.get("title"), i.get("author"),
+                      i["license"], i.get("license_url")) for cid, i in st.ctx.images.items()])
+    con.executemany("INSERT INTO course_station VALUES (?,?,?,?)",
+                    [(cid, r.station_id, r.distance_m, r.on_course)
+                     for cid, rs in st.ctx.stations.items() for r in rs])
+    con.executescript(INDEXES)
+
+    quality = measure(net, st.courses, st.course_of, st.inside)
+    meta = {
+        "schema_version": str(SCHEMA_VERSION),
+        "version": version,
+        "osm_timestamp": st.osm_timestamp or "",
+        "built_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "rzeki_geo_commit": _git_commit(),
+        "attribution": ATTRIBUTION,
+        # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z nazwą z BDOT10k/PRNG
+        "attribution_bdot": st.ctx.sources.get("bdot", {}).get("attribution", ""),
+        "sources": json.dumps({"osm": {"name": "OpenStreetMap", "license": "ODbL 1.0", "attribution": ATTRIBUTION},
+                               **st.ctx.sources}, ensure_ascii=False),
+        "boundary": json.dumps(boundary_blobs),
+        "params": json.dumps({"simplify_m": SIMPLIFY_M, "frag_max_m": FRAG_MAX_M, "coord_scale": enc.SCALE,
+                              "boundary_buffer_m": BOUNDARY_BUFFER_M}),
+        "quality": json.dumps(quality, ensure_ascii=False),
+        "etl_stats": json.dumps({**st.stats, "enrichers": st.ctx.stats}, ensure_ascii=False, default=str),
+    }
+    con.executemany("INSERT INTO meta VALUES (?,?)", list(meta.items()))
+    con.commit()
+    con.execute("ANALYZE")
+    con.commit()
+    con.execute("VACUUM")
+    con.close()
+    os.replace(tmp, path)
+    log(f"build: {path} – {path.stat().st_size / 1e6:.1f} MB, fragmentów {len(rows)}, poligonów {len(prow)}, "
+        f"cieków {len(crow)} (z geometrią {len(used_courses)}) w {time.monotonic() - t0:.0f} s")
+    return path
