@@ -1,0 +1,12 @@
+# Akwen nadrzędny tam, gdzie geometria (hierarchia D9: zawieranie ≥ 95 %) daje od razu „Morze Bałtyckie”.
+# Stosowane tylko w takim przypadku, bez cykli.
+# - zalew → zatoka, do której odpływa: łańcuch idzie przez zatokę (Odra → Zalew Szczeciński → Zatoka Pomorska →
+#   Morze Bałtyckie), ale to nie zawieranie – stacje i „Uchodzą tu” zatoki bez zalewu (lookup: „cparent”);
+# - zatoka → zalew, którego jest częścią, choć obrys OSM zalewu jej nie obejmuje (zatoki Zalewu Kamieńskiego).
+name,parent,note
+Zalew Szczeciński,Zatoka Pomorska,"odpływ: Świna, Piana, Dziwna"
+Zalew Wiślany,Zatoka Gdańska,odpływ: Cieśnina Piławska
+Zalew Kamieński,Zatoka Pomorska,odpływ: Dziwna (Dziwnów)
+Zatoka Wrzosowska,Zalew Kamieński,część Zalewu Kamieńskiego (Wrzosowo)
+Zatoka Cicha,Zalew Kamieński,"część Zalewu Kamieńskiego, na południe od Wyspy Chrząszczewskiej"
+Promna,Zalew Kamieński,"część Zalewu Kamieńskiego, na wschód od Wyspy Chrząszczewskiej"

@@ -158,6 +158,7 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 | `chain_connectors.csv` | krótkie łączniki i cieśniny w ujściu, które nie są ogniwami łańcucha |
 | `polder_zones.csv` | strefy polderów (WKT, lon lat) dla reguły Żuław |
 | `marine_relations.csv` | relacje akwenów morskich pobierane w całości z API OSM: `relation,name,note` (wersje trafiają do `meta.marine_relations`) |
+| `marine_outflow.csv` | akwen nadrzędny, gdy geometria daje od razu Morze: zalew → zatoka, do której odpływa (łańcuch, bez zawierania), albo zatoka → zalew, którego jest częścią: `name,parent,note` |
 
 Każdy wiersz to „zmiana w bazie” w rozumieniu ODbL 4.6 – dlatego te pliki są publiczne.
 

@@ -715,6 +715,12 @@ class GeoDB:
                     "SELECT id, parent_id, kind, name, key, part_label, area_pl_ha, area_ha FROM water WHERE marine=1"):
                 t[wid] = {"parent": parent, "kind": kind, "name": name, "key": key, "part_label": part,
                           "area": a_pl if a_pl is not None else (a or 0)}
+            # „cparent”: rodzic po zawieraniu. Zalew pod zatoką to odpływ (data/marine_outflow.csv: Zalew Wiślany →
+            # Zatoka Gdańska), nie zawieranie – łańcuch idzie przez zatokę, stacje i „Uchodzą tu” już nie.
+            sea = next((k for k, m in t.items() if m["kind"] == "sea"), None)
+            for m in t.values():
+                p = t.get(m["parent"])
+                m["cparent"] = sea if (m["kind"] == "lagoon" and p is not None and p["kind"] != "sea") else m["parent"]
             with self._lock:
                 self._marine_tree = t
         return self._marine_tree
@@ -760,7 +766,7 @@ class GeoDB:
         return out
 
     def _descendants(self, wid: int) -> set[int]:
-        """Akwen i wszystkie akweny w nim (po ``parent_id``)."""
+        """Akwen i wszystkie akweny w nim (po zawieraniu – bez zalewów, które tylko odpływają do zatoki)."""
         tree = self._marine()
         down = set()
         for x in tree:
@@ -770,7 +776,7 @@ class GeoDB:
                 if q == wid:
                     down.add(x)
                     break
-                q = tree.get(q, {}).get("parent")
+                q = tree.get(q, {}).get("cparent")
         return down | {wid}
 
     def _family(self, wid: int) -> set[int]:
@@ -780,7 +786,7 @@ class GeoDB:
         p = wid
         while p is not None and p not in up:
             up.add(p)
-            p = tree.get(p, {}).get("parent")
+            p = tree.get(p, {}).get("cparent")
         return up | self._descendants(wid)
 
     def _marine_stations(self, wid: int, pos=None) -> list[dict]:
@@ -846,10 +852,12 @@ class GeoDB:
 
     def mouth_water(self, row: dict, chain_rows: list[dict]) -> dict | None:
         """D11: akwen (zalew lub zatoka), do którego uchodzi ostatnie ogniwo łańcucha („Pasłęka → Zalew Wiślany
-        → Morze Bałtyckie”); zalew wygrywa z zatoką w nim (Gowienica → Zatoka Stepnicka → Zalew Szczeciński)."""
+        → Morze Bałtyckie”); zalew wygrywa z zatoką w nim (Gowienica → Zatoka Stepnicka → Zalew Szczeciński).
+        ``parents``: akweny nad nim bez morza (Zalew Szczeciński → Zatoka Pomorska, ``data/marine_outflow.csv``)."""
         con = self._conn()
         tree = self._marine()
-        for r in [row] + list(chain_rows):
+        # od końca: ostatnie ogniwo z ujściem morskim (Krępa kończy się przy Zalewie, ale wpada do Gunicy – liczy się Gunica)
+        for r in reversed([row] + list(chain_rows)):
             m = con.execute("SELECT water_id FROM water_mouth WHERE course_id=?", (r["id"],)).fetchone()
             if not m:
                 continue
@@ -864,9 +872,10 @@ class GeoDB:
                 p = tree[p]["parent"]
             w = self._whole(pick if pick is not None else wid)
             mw = tree[w]
+            ups = [p for p in self.parents(w) if p["kind"] != "sea"]   # Zalew Szczeciński → Zatoka Pomorska
             return {"key": mw["key"], "display_name": mw["name"], "kind": mw["kind"],
                     "kind_label": WATER_KINDS.get(mw["kind"], mw["kind"]), "course_key": r["key"],
-                    "course_name": r["name"]}
+                    "course_name": r["name"], "parents": ups}
         return None
 
     def _primary(self, found, cands, dist, acc, mode) -> str | None:
@@ -942,6 +951,7 @@ class GeoDB:
             d["sea"] = SEAS[sea][0] if sea is not None else None
             d["sea_name"] = SEAS[sea][1] if sea is not None else None
             d["chain_complete"] = sea is not None
+            d["mouth_water"] = self.mouth_water(orow, chain_rows) if self._has_marine else None
         else:
             d.update({"outflow": None, "chain": [], "sea": None, "sea_name": None, "chain_complete": False})
         d["stations"] = []
@@ -1111,13 +1121,19 @@ class GeoDB:
         if idx is not None:
             return idx
         idx = []
+        part_of = {}   # podział akwenu („Zatoka Pucka Wewnętrzna”) → całość: jego nazwy to aliasy całości
         if kind == "water":
             sql = ("SELECT id, name, alt_names, COALESCE(area_ha, 0), kind = 'sea' FROM water "
                    "WHERE name IS NOT NULL AND key IS NOT NULL")
+            if self._has_marine:
+                part_of = {wid: self._whole(wid) for wid, m in self._marine().items() if m["part_label"]}
         else:
             sql = ("SELECT id, name, alt_names, (kind = 'waterfall') * 1000 + COALESCE(height_m, 0), 0 FROM point "
                    "WHERE name IS NOT NULL AND key IS NOT NULL")
         for oid, name, alts, weight, sea in self._conn().execute(sql):
+            part = oid in part_of and part_of[oid] != oid
+            if part:
+                oid, weight = part_of[oid], 0.0
             seen = set()
             for k, x in enumerate([name] + (json.loads(alts) if alts else [])):
                 n = slug(x or "")
@@ -1126,7 +1142,7 @@ class GeoDB:
                 seen.add(n)
                 # (slug, slug bez członu rodzajowego – tylko wody, id, alias?, waga); aliasy morza („Bałtyk”,
                 # „Morze”) liczą się jak nazwa, więc w grupie wygrywa największe – Morze Bałtyckie (§ 5.3)
-                idx.append((n, _strip_generic(n) if kind == "water" else n, oid, k > 0 and not sea,
+                idx.append((n, _strip_generic(n) if kind == "water" else n, oid, (k > 0 or part) and not sea,
                             float(weight or 0)))
         with self._lock:
             self._search_cache[kind] = idx
@@ -1208,6 +1224,7 @@ class GeoDB:
              "name": row["name"], "display_name": row["name"] or POINT_UNNAMED.get(row["kind"], "Punkt bez nazwy"),
              "alt_names": row["alt_names"], "qid": row["qid"], "height_m": row["height_m"],
              "height_source": row["height_source"], "role": row["role"], "main_source": bool(row["main_source"]),
+             "link_m": row["link_m"] if row["role"] == "near" else None,   # „źródło przy cieku X, 9 m”
              "course": self._point_course(row), "lat": row["lat"], "lon": row["lon"],
              "osm": {"type": row["osm_type"], "id": row["osm_id"]}}
         if with_text:
@@ -1294,6 +1311,8 @@ class GeoDB:
                 e["chain"] = [self._brief(r) for r in chain_rows]
                 e["sea"] = SEAS[sea][0] if sea is not None else None
                 e["chain_complete"] = sea is not None
+                e["mouth_water"] = (self.mouth_water(self._course_row(row["course_id"]), chain_rows)
+                                    if self._has_marine else None)
             out.append(e)
         return out
 
@@ -1384,6 +1403,8 @@ class GeoDB:
             d["chain"] = [self._brief(x) for x in chain_rows]
             d["sea"] = SEAS[sea][0] if sea is not None else None
             d["chain_complete"] = sea is not None
+            d["mouth_water"] = (self.mouth_water(self._course_row(row["course_id"]), chain_rows)
+                                if self._has_marine else None)
         d["attribution"] = self.attribution_for(_ids(d))
         d["data_version"] = self.version
         return d

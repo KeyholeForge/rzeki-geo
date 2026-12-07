@@ -20,7 +20,9 @@ Kroki (``build_marine``, po ``waters.build_waters``):
    ``harbour``) leżące w morzu nie są osobną wodą (§ 4.6 b 5). Rodzaj: ``lagoon`` z tagu albo nazwy „Zalew …”,
    inaczej ``bay``. Nazwa: ``name:pl``, a bez niej część ``name`` przed „ - ” (nazwy dwujęzyczne).
 3. **Hierarchia** (D9): ``parent_id`` – najmniejszy akwen morski zawierający ≥ 95 % obiektu (Morze dla
-   wszystkich na samej górze). Podział z tą samą nazwą bazową („Zatoka Pucka Wewnętrzna” w „Zatoce Puckiej”)
+   wszystkich na samej górze). Gdy geometria daje Morze, rodzica może podać ``data/marine_outflow.csv``: zalew →
+   zatoka, do której odpływa (Zalew Szczeciński → Zatoka Pomorska), albo zatoka → zalew, którego jest częścią
+   (Zatoka Wrzosowska → Zalew Kamieński). Podział z tą samą nazwą bazową („Zatoka Pucka Wewnętrzna” w „Zatoce Puckiej”)
    dostaje ``part_label`` „część wewnętrzna”; karta pokazuje nazwę rodzica. Kolizja QID (Zatoka Pucka
    i Zewnętrzna Zatoka Pucka mają Q2119446) – QID zostaje przy większym.
 4. **Ujścia** (``water_mouth``, rola ``mouth`` w ``water_course``): cieki z ujściem do Bałtyku, których koniec
@@ -51,6 +53,7 @@ import shapely
 from shapely import STRtree
 
 RELATIONS_CSV = "marine_relations.csv"
+OUTFLOW_CSV = "marine_outflow.csv"
 OSM_API = "https://api.openstreetmap.org/api/0.6/relation/{id}/full"
 RELATIONS_MAX_AGE_DAYS = 30
 BOUNDARY_BUFFER_M = 500.0       # jak build.BOUNDARY_BUFFER_M (test „poza Polską” w lookup)
@@ -462,6 +465,7 @@ def build_marine(st, data: dict, waters: list, river_pieces, wd, fwd, log=print)
         w.part_label = part_label(w.name, best.name if best is not None else None)
     sea.parent_id = None
     res.review["marine_overlap_conflicts"] = conflicts
+    _apply_outflow(cands, sea, data_dir / OUTFLOW_CSV, res)
     waters.extend(bays)
     waters.append(sea)
     res.sea_id = sea.id
@@ -663,3 +667,36 @@ def _coast_frags(coast: list, bb, to_ll) -> list[np.ndarray]:
                 lon, lat = to_ll.transform(p[:, 0], p[:, 1])
                 out.append(np.column_stack([lon, lat]))
     return out
+
+
+def read_outflow(path: Path) -> dict[str, str]:
+    """``data/marine_outflow.csv``: nazwa akwenu → nazwa akwenu nadrzędnego (odpływ zalewu albo część zalewu)."""
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as f:
+        rows = csv.DictReader(line for line in f if line.strip() and not line.startswith("#"))
+        return {r["name"].strip(): r["parent"].strip() for r in rows if r.get("name") and r.get("parent")}
+
+
+def _apply_outflow(cands: list, sea, path: Path, res) -> None:
+    """Rodzic z pliku – tylko gdy geometria dała Morze, bez cykli; nieznane nazwy i cykle do przeglądu."""
+    by_name = {w.name: w for w in cands}
+    missing = []
+    for name, pname in read_outflow(path).items():
+        w, p = by_name.get(name), by_name.get(pname)
+        if w is None or p is None:
+            missing.append((name, pname))
+            continue
+        if w.parent_id != sea.id:
+            continue
+        q, path_ids = p, set()
+        while q is not None and q.id not in path_ids:   # p nie może leżeć pod w
+            if q is w:
+                break
+            path_ids.add(q.id)
+            q = next((c for c in cands if c.id == q.parent_id), None)
+        if q is w:
+            missing.append((name, pname))
+            continue
+        w.parent_id = p.id
+    res.review["marine_outflow_missing"] = missing

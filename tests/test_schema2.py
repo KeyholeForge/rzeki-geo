@@ -182,6 +182,7 @@ def test_course_mouth_water(synthetic_db):
     c = r["candidates"][0]
     assert c["name"] == "Mała"
     assert c["mouth_water"]["display_name"] == "Zatoka Testowa" and c["mouth_water"]["course_name"] == "Wielka"
+    assert c["mouth_water"]["parents"] == []   # nad zatoką tylko morze
     assert c["chain"][-1]["name"] == "Wielka" and c["sea"] == "baltic"
 
 
@@ -197,3 +198,23 @@ def test_marine_search_and_card(synthetic_db):
 
 def test_outside_beyond_territorial_sea(synthetic_db):
     assert q(synthetic_db, 7000, 0)["mode"] == "outside"
+
+
+def test_marine_outflow_parent(tmp_path):
+    """Zalew poza zatokami dostaje zatokę, do której odpływa; geometria ma pierwszeństwo, bez cykli."""
+    from types import SimpleNamespace as NS
+
+    from rzeki_geo.marine import _apply_outflow
+    sea = NS(id=1, name="Morze Bałtyckie", parent_id=None)
+    pom = NS(id=2, name="Zatoka Pomorska", parent_id=1)
+    zal = NS(id=3, name="Zalew Szczeciński", parent_id=1)
+    rozt = NS(id=4, name="Roztoka Odrzańska", parent_id=3)
+    wis = NS(id=5, name="Zalew Wiślany", parent_id=2)       # geometria dała już rodzica – zostaje
+    csvp = tmp_path / "o.csv"
+    csvp.write_text("# x\nname,parent,note\nZalew Szczeciński,Zatoka Pomorska,\"a, b\"\n"
+                    "Zalew Wiślany,Zatoka Gdańska,\nZatoka Pomorska,Roztoka Odrzańska,\n", encoding="utf-8")
+    res = NS(review={})
+    _apply_outflow([pom, zal, rozt, wis], sea, csvp, res)
+    assert zal.parent_id == 2 and wis.parent_id == 2 and pom.parent_id == 1   # Pomorska → Roztoka byłoby cyklem
+    assert ("Zalew Wiślany", "Zatoka Gdańska") in res.review["marine_outflow_missing"]
+    assert ("Zatoka Pomorska", "Roztoka Odrzańska") in res.review["marine_outflow_missing"]
