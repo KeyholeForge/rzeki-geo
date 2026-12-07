@@ -59,7 +59,7 @@ wodospad_kamienczyka,50.81356,15.49667,10,,,,,wodospad;wstep;zdjecie,"Q139934; c
 wodospad_szklarki,50.82959,15.55487,10,,,,,wodospad;wysokosc_wikidata,Q3866644,,point=Wodospad Szklarki; point.height_m=13.3; point.height_source=wikidata
 siklawa,49.21416,20.04396,10,,,,,wodospad;wysokosc_osm,Wielka Siklawa Q3507405; na karcie Roztoki 3 wodospady (§ 5: 5 – dwa bezimienne leżą na bezimiennym dopływie Roztoki),,point.kind=waterfall; point.height_m=70; point.height_source=osm; cand.points_total>=3
 wodogrzmoty_posredni,49.23423,20.08702,10,,,,,scalanie,3 węzły → jeden punkt Q3489999,,point.key=Q3489999; point=Wodogrzmoty Mickiewicza
-wodogrzmoty_nizni,49.23438,20.08771,10,list,Roztoka|Wodogrzmoty Mickiewicza,,,scalanie;lista,"lista bez zmian, nad nią „Jesteś przy”",,point.key=Q3489999
+wodogrzmoty_nizni,49.23438,20.08771,10,list,Roztoka|Wodogrzmoty Mickiewicza,,Roztoka → Białka → Dunajec → Wisła → Bałtyk,scalanie;lista,"lista bez zmian, nad nią „Jesteś przy”",,point.key=Q3489999
 bialka_slowacja,49.17797,20.11628,10,outside,,,,poza_polska,początek Białki (SK),,nopoint
 bialka_polana,49.24086,20.10061,10,,,,,brak_zrodla,początek Białki poza Polską,,cand=Białka; cand.source=null; nopoint
 zrodlo_pilicy,50.45349,19.64031,10,,,,,zrodlo;poczatek,wiersz „Początek” na karcie Pilicy,,point.role=source; point.course=Pilica; cand.source!=null
