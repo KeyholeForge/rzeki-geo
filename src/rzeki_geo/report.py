@@ -10,7 +10,7 @@ from pathlib import Path
 from . import encoding as enc
 from . import testpoints
 from .lookup import GeoDB
-from .quality import SIZE_LIMIT_MB, format_quality, format_quality2
+from .quality import SIZE_HARD_LIMIT_MB, SIZE_LIMIT_MB, format_quality, format_quality2
 
 
 def sample_points(db: GeoDB, n: int, seed: int = 7) -> list[tuple[float, float, float]]:
@@ -87,8 +87,10 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
         for line in q2:
             out(line)
     size_mb = db_path.stat().st_size / 1e6
-    out(f"  {'rozmiar bazy':42s} {size_mb:6.1f} MB" + ("  OK" if size_mb <= SIZE_LIMIT_MB
-                                                         else f"  POWYŻEJ LIMITU {SIZE_LIMIT_MB:.0f} MB"))
+    out(f"  {'rozmiar bazy':42s} {size_mb:6.1f} MB" + (
+        "  OK" if size_mb <= SIZE_LIMIT_MB else
+        f"  powyżej celu {SIZE_LIMIT_MB:.0f} MB, w limicie twardym {SIZE_HARD_LIMIT_MB:.0f} MB" if size_mb <= SIZE_HARD_LIMIT_MB
+        else f"  POWYŻEJ LIMITU TWARDEGO {SIZE_HARD_LIMIT_MB:.0f} MB"))
     if db._has_water or db._has_point:
         report_schema2(db, quality, json.loads(m.get("review") or "{}"), out)
     t = timing(db, n) if n else {}
@@ -118,7 +120,7 @@ def report_schema2(db: GeoDB, quality: dict, review: dict, out=print, seed: int 
     con = db._conn()
     w = quality.get("waters") or {}
     if db._has_water:
-        out(f"Wody: {json.dumps({k: v for k, v in w.items() if k != 'wikidata'}, ensure_ascii=False)}")
+        out(f"Wody: {json.dumps({k: v for k, v in w.items() if k not in ('wikidata', 'marine')}, ensure_ascii=False)}")
         out(f"  Wikidata: {json.dumps(w.get('wikidata', {}), ensure_ascii=False)}")
         qn = review.get("water_qid_name") or []
         sample = rnd.sample(qn, min(50, len(qn)))
@@ -136,6 +138,27 @@ def report_schema2(db: GeoDB, quality: dict, review: dict, out=print, seed: int 
             out(f"{label}: {len(rows)}")
             for r in rows[:40]:
                 out(f"  {r}")
+        mq = w.get("marine") or {}
+        if mq:
+            rel = json.loads(db.meta.get("marine_relations") or "[]")
+            out(f"Morze: {json.dumps({k: v for k, v in mq.items() if k != 'list'}, ensure_ascii=False)}")
+            out(f"  relacje z API OSM (data/marine_relations.csv): " + (", ".join(
+                f"r{r.get('id')} v{r.get('version')} {r.get('name') or ''}".strip() for r in rel) or "brak"))
+            out("Akweny morskie (nazwa [rodzaj] ha w PL → rodzic; część; OSM):")
+            for a in mq.get("list") or []:
+                out(f"  {a['name']} [{a['kind']}] {a.get('area_pl_ha')} ha → {a.get('parent') or '–'}"
+                    f"{'; ' + a['part_label'] if a.get('part_label') else ''}; {a.get('osm') or '–'}"
+                    f"{' (API)' if a.get('api') else ''}")
+            for key, label in (("lake_bays_rejected", "Zatoki odrzucone jako niemorskie (nazwa | OSM | ha | % w morzu)"),
+                               ("harbour_removed", "Bezimienne/portowe wody w morzu usunięte (część akwenu)"),
+                               ("river_like", "Wody o nazwie cieku w morzu (zostają rzeką, wycięte z akwenu)"),
+                               ("sea_parts_dropped", "Kawałki morza < 50 km² odrzucone (km² | punkt)"),
+                               ("marine_overlap_conflicts", "Konflikty QID akwenów morskich"),
+                               ("marine_stations", "Stacje IMGW sea/lagoon → akwen (id | nazwa | rzeka IMGW | akwen | m)")):
+                rows = review.get(key) or []
+                out(f"{label}: {len(rows)}")
+                for r in rows[:60]:
+                    out(f"  {r}")
         if db._has_water_extra.get("water_dam"):
             dams = con.execute(
                 "SELECT w.name, w.kind, COALESCE(w.area_osm_ha, w.area_ha), d.name, d.osm_type, d.osm_id, d.link, d.year, d.year_src, "
