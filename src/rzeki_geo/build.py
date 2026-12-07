@@ -12,16 +12,17 @@ Tabele::
     water_poly(id PK, course_id, geom BLOB)   + water_poly_idx USING rtree(...)
     course_station(course_id, station_id, distance_m, on_course)
 
-Schemat 2 (dodane tabele; część morska – ``water_mouth``, ``marine``, ``parent_id``, ``part_label``,
-``area_pl_ha`` – jest w schemacie, ale pusta do etapu 1b)::
+Schemat 2 (dodane tabele; etap 1b – część morska: ``marine``, ``parent_id``, ``part_label``, ``area_pl_ha``,
+``water_mouth``, ``coast``)::
 
     water(id PK, key UNIQUE, name, alt_names, kind, area_ha, area_source, area_osm_ha, qid, plwiki_title,
           name_source, outflow_course_id, osm_type, osm_id, prng_id, marine, parent_id, part_label, area_pl_ha,
           year, bbox_min_lon, bbox_max_lon, bbox_min_lat, bbox_max_lat)
     water_poly2(id PK, water_id, flags, geom BLOB) + water_poly2_idx USING rtree
-    water_course(water_id, course_id, role)          -- in | out | through
-    water_mouth(course_id PK, water_id, lon, lat)    -- etap 1b (morze)
-    water_station(water_id, station_id, distance_m)
+    water_course(water_id, course_id, role)          -- in | out | through | mouth
+    water_mouth(course_id PK, water_id, lon, lat)    -- koniec cieku przy akwenie morskim („Uchodzą tu”, D11)
+    water_station(water_id, station_id, distance_m, lon, lat)
+    coast(id PK, geom BLOB) + coast_idx USING rtree  -- linia brzegu morza (odległość „od brzegu”)
     water_dam(water_id PK, name, qid, osm_type, osm_id, river_course_id, year, year_src, height_m, height_src,
               plwiki_title, link)
     water_summary(water_id PK, …) / water_image(water_id PK, …)   -- jak summary / image
@@ -31,7 +32,8 @@ Schemat 2 (dodane tabele; część morska – ``water_mouth``, ``marine``, ``par
     point_summary(point_id PK, …) / point_image(point_id PK, …)
 
 ``water_poly2.flags``: bit 0 – kawałek ma krawędzie cięcia siatką 0,02° (leżą na liniach siatki; lookup pomija
-je w odległości do brzegu); bit 1 – linia brzegu morza (etap 1b). ``point.flags``: bity 0–2 – klasa powiązania
+je w odległości do brzegu); bit 1 – kawałek akwenu morskiego (odległość od brzegu liczona do linii brzegu z tabeli
+``coast``, bo zewnętrzna krawędź akwenu „Morze” to granica morza terytorialnego). ``point.flags``: bity 0–2 – klasa powiązania
 źródła (1 R1, 2 R2, 3 R3, 4 R4; 0 – wodospad).
 
 ``frag.flags``: bit 0 – odcinek podziemny (``tunnel=*``, ``covered=yes``, ``location=underground``);
@@ -117,7 +119,9 @@ CREATE TABLE water_poly2(id INTEGER PRIMARY KEY, water_id INTEGER NOT NULL, flag
 CREATE VIRTUAL TABLE water_poly2_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
 CREATE TABLE water_course(water_id INTEGER NOT NULL, course_id INTEGER NOT NULL, role TEXT NOT NULL);
 CREATE TABLE water_mouth(course_id INTEGER PRIMARY KEY, water_id INTEGER NOT NULL, lon REAL, lat REAL);
-CREATE TABLE water_station(water_id INTEGER NOT NULL, station_id TEXT NOT NULL, distance_m REAL);
+CREATE TABLE water_station(water_id INTEGER NOT NULL, station_id TEXT NOT NULL, distance_m REAL, lon REAL, lat REAL);
+CREATE TABLE coast(id INTEGER PRIMARY KEY, geom BLOB NOT NULL);
+CREATE VIRTUAL TABLE coast_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
 CREATE TABLE water_dam(water_id INTEGER PRIMARY KEY, name TEXT, qid TEXT, osm_type TEXT, osm_id INTEGER,
                        river_course_id INTEGER, year INTEGER, year_src TEXT, height_m REAL, height_src TEXT,
                        plwiki_title TEXT, link TEXT NOT NULL);
@@ -162,6 +166,7 @@ CREATE INDEX water_course_water ON water_course(water_id);
 CREATE INDEX water_course_course ON water_course(course_id);
 CREATE INDEX water_station_water ON water_station(water_id);
 CREATE INDEX water_poly2_water ON water_poly2(water_id);
+CREATE INDEX water_mouth_water ON water_mouth(water_id);
 CREATE INDEX point_course ON point(course_id);
 """
 
@@ -225,14 +230,25 @@ def _write_waters(con, wr) -> None:
                      w.kind, round(w.area_ha, 3), w.area_source,
                      round(w.area_osm_ha, 3) if w.area_source != "osm" else None,   # = area_ha, gdy źródło OSM
                      w.qid, w.plwiki_title,
-                     w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, w.prng_id, 0, None, None, None, w.year,
+                     w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, w.prng_id, int(w.marine), w.parent_id,
+                     w.part_label, round(w.area_pl_ha, 1) if w.area_pl_ha is not None else None, w.year,
                      enc.quantize(b[0]), enc.quantize(b[1]), enc.quantize(b[2]), enc.quantize(b[3])))
     con.executemany(f"INSERT INTO water VALUES ({','.join('?' * 24)})", rows)
     con.executemany("INSERT INTO water_poly2 VALUES (?,?,?,?)", prow)
     con.executemany("INSERT INTO water_poly2_idx VALUES (?,?,?,?,?)", pidx)
     have = {r[0] for r in rows}
     con.executemany("INSERT INTO water_course VALUES (?,?,?)", [r for r in wr.courses if r[0] in have])
-    con.executemany("INSERT INTO water_station VALUES (?,?,?)", [r for r in wr.stations if r[0] in have])
+    con.executemany("INSERT INTO water_station VALUES (?,?,?,?,?)", [r for r in wr.stations if r[0] in have])
+    mr = wr.marine
+    if mr is not None:
+        con.executemany("INSERT INTO water_mouth VALUES (?,?,?,?)", [r for r in mr.mouths if r[1] in have])
+        crow, cidx = [], []
+        for cid, ll in enumerate(mr.coast, start=1):
+            crow.append((cid, enc.encode_line(ll)))
+            cidx.append((cid, float(ll[:, 0].min()), float(ll[:, 0].max()), float(ll[:, 1].min()),
+                         float(ll[:, 1].max())))
+        con.executemany("INSERT INTO coast VALUES (?,?)", crow)
+        con.executemany("INSERT INTO coast_idx VALUES (?,?,?,?,?)", cidx)
     con.executemany("INSERT INTO water_dam VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     [(wid, d["name"], d["qid"], d["osm_type"], d["osm_id"], d["river_course_id"], d["year"],
                       d["year_src"], d["height_m"], d["height_src"], d["plwiki_title"], d["link"])
@@ -402,6 +418,15 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
         "etl_stats": json.dumps({**st.stats, "enrichers": st.ctx.stats}, ensure_ascii=False, default=str),
         "review": json.dumps(review, ensure_ascii=False, default=str),
     }
+    mr = st.waters.marine if st.waters is not None else None
+    if mr is not None and mr.relations:
+        meta["marine_relations"] = json.dumps(mr.relations, ensure_ascii=False)
+        src = json.loads(meta["sources"])
+        src["osm_marine_relations"] = {
+            "name": "OpenStreetMap – pełne relacje akwenów morskich z API OSM (relation/{id}/full)",
+            "license": "ODbL 1.0", "attribution": ATTRIBUTION,
+            "relations": [{"id": r["id"], "version": r["version"]} for r in mr.relations]}
+        meta["sources"] = json.dumps(src, ensure_ascii=False)
     wdf = st.ctx.shared.get("wdfeatures")
     if wdf is not None and wdf.ok:
         src = json.loads(meta["sources"])

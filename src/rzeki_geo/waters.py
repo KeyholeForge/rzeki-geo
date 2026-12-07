@@ -91,6 +91,10 @@ class Water:
     exit_way: int | None = None
     year: int | None = None
     prng_id: str | None = None
+    marine: bool = False                 # etap 1b: akwen morski (zatoka, zalew, morze)
+    parent_id: int | None = None
+    part_label: str | None = None
+    area_pl_ha: float | None = None
 
 
 @dataclass
@@ -98,10 +102,11 @@ class WaterResult:
     waters: list[Water] = field(default_factory=list)
     courses: list[tuple] = field(default_factory=list)       # (water_id, course_id, role)
     dams: dict[int, dict] = field(default_factory=dict)      # water_id → wiersz water_dam
-    stations: list[tuple] = field(default_factory=list)      # (water_id, station_id, distance_m)
+    stations: list[tuple] = field(default_factory=list)      # (water_id, station_id, distance_m, lon, lat)
     summaries: dict[int, tuple] = field(default_factory=dict)  # water_id → (text, title, revision)
     images: dict[int, dict] = field(default_factory=dict)
     pieces: list[tuple] = field(default_factory=list)        # (water_id, flags, rings lon/lat, bbox)
+    marine: object | None = None                             # marine.MarineResult (etap 1b)
     stats: dict = field(default_factory=dict)
     review: dict = field(default_factory=dict)               # listy do raportu jakości
 
@@ -694,7 +699,7 @@ def link_stations(waters: list[Water], stations: list[dict], fwd, log=print) -> 
         pt = shapely.points(x, y)
         best = min(((float(shapely.distance(w.geom, pt)), w.id) for w in cands), default=None)
         if best and best[0] <= STATION_M:
-            rows.append((best[1], s["station_id"], round(best[0], 1)))
+            rows.append((best[1], s["station_id"], round(best[0], 1), s["lon"], s["lat"]))
             n += 1
     log(f"wody: stacje IMGW na jeziorach i zbiornikach {n} z {len(lake_st)}")
     return rows
@@ -711,31 +716,45 @@ def cut_pieces(waters: list[Water], to_ll) -> list[tuple]:
     for w, g in zip(waters, ll):
         if g is None or g.is_empty:
             continue
-        x0, y0, x1, y1 = g.bounds
-        i0, j0 = int(np.floor(x0 / GRID_DEG)), int(np.floor(y0 / GRID_DEG))
-        i1, j1 = int(np.floor(x1 / GRID_DEG)), int(np.floor(y1 / GRID_DEG))
-        if i0 == i1 and j0 == j1:
-            parts, cut = [g], False
-        else:
-            boxes = np.array([shapely.box(i * GRID_DEG, j * GRID_DEG, (i + 1) * GRID_DEG, (j + 1) * GRID_DEG)
-                              for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)], dtype=object)
-            parts, cut = list(shapely.intersection(g, boxes)), True
-        for p in parts:
+        mflag = 2 if w.marine else 0      # bit 1: akwen morski (brzeg – tabela coast, nie krawędź kawałka)
+        for p, cut in _grid_parts(g):
             for q in shapely.get_parts(p):
                 if q.geom_type != "Polygon" or q.is_empty:
                     if q.geom_type in ("MultiPolygon", "GeometryCollection"):
                         for r in shapely.get_parts(q):
                             if r.geom_type == "Polygon" and not r.is_empty:
-                                out.append(_piece(w.id, r, cut))
+                                out.append(_piece(w.id, r, cut, mflag))
                     continue
-                out.append(_piece(w.id, q, cut))
+                out.append(_piece(w.id, q, cut, mflag))
     return [p for p in out if p is not None]
 
 
-def _piece(wid, poly, cut):
+def _grid_parts(g, step: float = GRID_DEG):
+    """Kawałki ``g`` w komórkach siatki ``step`` (dla dużych obrysów – najpierw siatka 10 × rzadsza, której linie
+    też są liniami siatki 0,02°). Zwraca [(kawałek, czy_cięty)]."""
+    x0, y0, x1, y1 = g.bounds
+    i0, j0 = int(np.floor(x0 / step)), int(np.floor(y0 / step))
+    i1, j1 = int(np.floor(x1 / step)), int(np.floor(y1 / step))
+    if i0 == i1 and j0 == j1:
+        return [(g, False)]
+    n = (i1 - i0 + 1) * (j1 - j0 + 1)
+    if n > 400 and step == GRID_DEG:
+        out = []
+        for p, _ in _grid_parts(g, GRID_DEG * 10):
+            if p.is_empty:
+                continue
+            out += [(q, True) for q, _ in _grid_parts(p, GRID_DEG)]
+        return out
+    boxes = np.array([shapely.box(i * step, j * step, (i + 1) * step, (j + 1) * step)
+                      for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)], dtype=object)
+    sub = shapely.intersects(g, boxes)
+    return [(q, True) for q in shapely.intersection(g, boxes[sub]) if not q.is_empty]
+
+
+def _piece(wid, poly, cut, extra=0):
     rings = [list(poly.exterior.coords)] + [list(r.coords) for r in poly.interiors]
     x0, y0, x1, y1 = poly.bounds
-    return (wid, 1 if cut else 0, rings, (x0, x1, y0, y1))
+    return (wid, (1 if cut else 0) | extra, rings, (x0, x1, y0, y1))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -769,10 +788,21 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
     offline = bool(opts.get("offline"))
     res.dams = assign_dams(waters, data.get("dams") or [], fwd, st.net, st.course_of, st.courses, wd, work, offline,
                            res.review, log)
+    # etap 1b: część morska (akwen „Morze”, zatoki i zalewy, ujścia, stacje morskie, linia brzegu)
+    if not opts.get("no_marine"):
+        from .marine import build_marine
+        res.marine, removed = build_marine(st, data, waters, st.pieces, wd, fwd, log)
+        if removed:
+            res.courses = [r for r in res.courses if r[0] not in removed]
+            res.dams = {k: v for k, v in res.dams.items() if k not in removed}
+        res.courses += getattr(res.marine, "course_rows", [])
+        res.review.update(res.marine.review)
     # stacje IMGW
     stations = st.ctx.shared.get("imgw_stations") or []
     if not opts.get("no_imgw"):
         res.stations = link_stations(waters, stations, fwd, log)
+        if res.marine is not None:
+            res.stations += getattr(res.marine, "station_rows", [])
     # wstępy i zdjęcia (te same filtry podpisu co cieki)
     if not opts.get("no_wikipedia") and wd is not None and wd.ok:
         from .enrichers.wdfeatures import summaries_and_images
@@ -803,5 +833,7 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
         "dams": len(res.dams), "stations": len(res.stations), "summaries": len(res.summaries),
         "images": len(res.images), "seconds": round(time.monotonic() - t0),
     })
+    if res.marine is not None and res.marine.stats:
+        res.stats["marine"] = res.marine.stats
     log(f"wody gotowe: {res.stats['waters']} wód, {res.stats['pieces']} kawałków ({res.stats['seconds']} s)")
     return res

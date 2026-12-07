@@ -18,7 +18,7 @@ def _log(msg: str) -> None:
 
 def cmd_extract(a):
     from . import extract
-    extract.run(Path(a.pbf), Path(a.work), _log)
+    extract.run(Path(a.pbf), Path(a.work), _log, data_dir=Path(a.data))
 
 
 def builtin_enrichers(a) -> tuple[list[str], dict]:
@@ -28,6 +28,7 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
             "bdot": Path(a.bdot) if a.bdot else None, "stations": Path(a.stations) if a.stations else None,
             "image_overrides": Path(a.image_overrides) if a.image_overrides else Path(a.data) / "image_overrides.csv",
             "no_images": a.no_images, "no_waters": a.no_waters, "no_points": a.no_points,
+            "no_marine": a.no_marine,
             "oxbow_as_river": a.oxbow_as_river, "no_bdot_water": a.no_bdot_water,
             "bdot_water": Path(a.bdot_water) if a.bdot_water else None}
     mods = []
@@ -84,6 +85,7 @@ def main(argv=None):
     s = sub.add_parser("extract", help="wyciąg z PBF OSM do katalogu roboczego")
     s.add_argument("pbf", help="plik *.osm.pbf (np. poland-latest.osm.pbf z Geofabrik)")
     s.add_argument("--work", default=str(DEFAULT_WORK))
+    s.add_argument("--data", default=str(DEFAULT_DATA), help="katalog z marine_relations.csv (relacje z API OSM)")
     s.set_defaults(fn=cmd_extract)
 
     s = sub.add_parser("bdot-water", help="pobierz BDOT10k OT_PTWP_A (nazwy wód stojących) → WORK/OT_PTWP_A.parquet")
@@ -105,6 +107,8 @@ def main(argv=None):
     g.add_argument("--no-images", action="store_true", help="bez zdjęć z Commons")
     g.add_argument("--no-waters", action="store_true", help="bez wód stojących i zapór (schemat 2: tabele puste)")
     g.add_argument("--no-points", action="store_true", help="bez źródeł i wodospadów (schemat 2: tabela pusta)")
+    g.add_argument("--no-marine", action="store_true",
+                   help="bez części morskiej (akwen „Morze”, zatoki, ujścia, stacje morskie; etap 1b)")
     g.add_argument("--oxbow-as-river", action="store_true",
                    help="starorzecza (water=oxbow) jako poligony rzeczne, jak w schemacie 1 (awaryjnie, D7)")
     g.add_argument("--no-bdot-water", action="store_true", help="bez nazw wód stojących z BDOT10k OT_PTWP_A")
