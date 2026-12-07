@@ -138,9 +138,9 @@ def report_schema2(db: GeoDB, quality: dict, review: dict, out=print, seed: int 
                 out(f"  {r}")
         if db._has_water_extra.get("water_dam"):
             dams = con.execute(
-                "SELECT w.name, w.kind, w.area_osm_ha, d.name, d.osm_type, d.osm_id, d.link, d.year, d.year_src, "
+                "SELECT w.name, w.kind, COALESCE(w.area_osm_ha, w.area_ha), d.name, d.osm_type, d.osm_id, d.link, d.year, d.year_src, "
                 "d.height_m, d.height_src, c.name FROM water_dam d JOIN water w ON w.id = d.water_id "
-                "LEFT JOIN course c ON c.id = d.river_course_id ORDER BY w.area_osm_ha DESC").fetchall()
+                "LEFT JOIN course c ON c.id = d.river_course_id ORDER BY COALESCE(w.area_osm_ha, w.area_ha) DESC").fetchall()
             big = [r for r in dams if (r[2] or 0) >= 100]
             small = [r for r in dams if (r[2] or 0) < 100]
             pick = big + rnd.sample(small, min(30, len(small)))

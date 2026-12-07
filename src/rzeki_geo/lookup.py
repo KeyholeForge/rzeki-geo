@@ -38,6 +38,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -97,6 +98,14 @@ def slug(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
     text = "".join(c for c in text if not unicodedata.combining(c)).lower()
     return "-".join("".join(c if c.isalnum() else " " for c in text).split())
+
+
+_GENERIC = re.compile(r"^(jezioro|jeziorko|zbiornik(-wodny|-retencyjny|-zaporowy)?|zalew|staw)-")
+
+
+def _strip_generic(sl: str) -> str:
+    """Slug bez członu rodzajowego („jeziorko-kamionkowskie” → „kamionkowskie”)."""
+    return _GENERIC.sub("", sl)
 
 
 def _rank(name: str, needle: str) -> int | None:
@@ -328,6 +337,7 @@ class GeoDB:
         self._has_water_extra = {t: t in tables for t in ("water_station", "water_dam", "water_summary", "water_image")}
         self._has_point = {"point", "point_idx"} <= tables
         self._has_point_extra = {t: t in tables for t in ("point_summary", "point_image")}
+        self._has_point_node = "point_node" in tables
         self._search_cache = {}
 
     # --- połączenie i cache --------------------------------------------------------------------
@@ -848,9 +858,14 @@ class GeoDB:
             sql = ("SELECT id, name, alt_names, (kind = 'waterfall') * 1000 + COALESCE(height_m, 0) FROM point "
                    "WHERE name IS NOT NULL AND key IS NOT NULL")
         for oid, name, alts, weight in self._conn().execute(sql):
-            for n in dict.fromkeys(slug(x) for x in [name] + (json.loads(alts) if alts else []) if x):
-                if n:
-                    idx.append((n, oid, float(weight or 0)))
+            seen = set()
+            for k, x in enumerate([name] + (json.loads(alts) if alts else [])):
+                n = slug(x or "")
+                if not n or n in seen:
+                    continue
+                seen.add(n)
+                # (slug, slug bez członu rodzajowego – tylko wody, id, alias?, waga)
+                idx.append((n, _strip_generic(n) if kind == "water" else n, oid, k > 0, float(weight or 0)))
         with self._lock:
             self._search_cache[kind] = idx
         return idx
@@ -859,12 +874,22 @@ class GeoDB:
         needle = slug(q or "")
         if len(needle) < 2:
             return [], 0
-        best: dict[int, tuple[int, float]] = {}
-        for name, oid, w in self._search_index(kind):
+        needle2 = _strip_generic(needle) if kind == "water" else needle
+        best: dict[int, tuple] = {}
+        for name, name2, oid, alias, w in self._search_index(kind):
             r = _rank(name, needle)
-            if r is not None and (oid not in best or r < best[oid][0]):
-                best[oid] = (r, w)
-        order = sorted(best.items(), key=lambda kv: (kv[1][0], -kv[1][1]))
+            r = None if r is None else 2 * r
+            if needle2 != needle or name2 != name:
+                # „Jezioro Kamionkowskie” znajduje też „Jeziorko Kamionkowskie” (po pełnych dopasowaniach)
+                r2 = _rank(name2, needle2) if len(needle2) >= 2 else None
+                if r2 is not None and (r is None or 2 * r2 + 1 < r):
+                    r = 2 * r2 + 1
+            if r is None:
+                continue
+            key = (r, alias, -w)
+            if oid not in best or key < best[oid]:
+                best[oid] = key
+        order = sorted(best.items(), key=lambda kv: kv[1])
         return order[:limit], len(best)
 
     def search_waters(self, q: str, limit: int = 20) -> dict:
@@ -961,7 +986,13 @@ class GeoDB:
             row = self._point_row(pid)
             dx = (row["lon"] - lon) * enc.SCALE * kx
             dy = (row["lat"] - lat) * enc.SCALE * ky
-            pts.append((math.hypot(dx, dy), row, dx, dy))
+            d = math.hypot(dx, dy)
+            if self._has_point_node:
+                # punkt scalony z kilku węzłów (Wodogrzmoty Mickiewicza): odległość do najbliższego węzła
+                for nlon, nlat in con.execute("SELECT lon, lat FROM point_node WHERE point_id=?", (pid,)):
+                    d = min(d, math.hypot((nlon / enc.SCALE - lon) * enc.SCALE * kx,
+                                          (nlat / enc.SCALE - lat) * enc.SCALE * ky))
+            pts.append((d, row, dx, dy))
         pts.sort(key=lambda t: t[0])
         at_r = max(AT_POINT_M, acc or 0.0)
         cand_ids = {cid for _, cid in cands}

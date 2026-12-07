@@ -72,6 +72,7 @@ class Point:
     way: int | None = None
     cls: str | None = None
     id: int = 0
+    members_ll: list = field(default_factory=list)   # (lon, lat) wszystkich węzłów scalonego punktu
 
 
 @dataclass
@@ -356,6 +357,7 @@ def build_points(st, data: dict, log=print) -> PointResult:
                     alts.append(n)
         main.alt_names = alts
         main.osm_ids = [i for m in g for i in m.osm_ids]
+        main.members_ll = [(m.lon, m.lat) for m in g]
         main.height_m = None
         hs = [_num(m.tags.get("height")) for m in g if _num(m.tags.get("height"))]
         if hs:

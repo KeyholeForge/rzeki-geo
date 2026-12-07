@@ -111,7 +111,7 @@ CREATE TABLE water(
     part_label TEXT,
     area_pl_ha REAL,
     year INTEGER,
-    bbox_min_lon REAL, bbox_max_lon REAL, bbox_min_lat REAL, bbox_max_lat REAL
+    bbox_min_lon INTEGER, bbox_max_lon INTEGER, bbox_min_lat INTEGER, bbox_max_lat INTEGER  -- 1e-5° jak geometria
 );
 CREATE TABLE water_poly2(id INTEGER PRIMARY KEY, water_id INTEGER NOT NULL, flags INTEGER NOT NULL, geom BLOB NOT NULL);
 CREATE VIRTUAL TABLE water_poly2_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
@@ -148,6 +148,7 @@ CREATE TABLE point(
     flags INTEGER NOT NULL DEFAULT 0
 );
 CREATE VIRTUAL TABLE point_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
+CREATE TABLE point_node(point_id INTEGER NOT NULL, lon INTEGER NOT NULL, lat INTEGER NOT NULL);
 CREATE TABLE point_summary(point_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
 CREATE TABLE point_image(point_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
                          title TEXT, author TEXT, license TEXT NOT NULL, license_url TEXT);
@@ -221,9 +222,11 @@ def _write_waters(con, wr) -> None:
             continue
         b = bbox[w.id]
         rows.append((w.id, w.key, w.name, json.dumps(w.alt_names, ensure_ascii=False) if w.alt_names else None,
-                     w.kind, round(w.area_ha, 3), w.area_source, round(w.area_osm_ha, 3), w.qid, w.plwiki_title,
+                     w.kind, round(w.area_ha, 3), w.area_source,
+                     round(w.area_osm_ha, 3) if w.area_source != "osm" else None,   # = area_ha, gdy źródło OSM
+                     w.qid, w.plwiki_title,
                      w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, w.prng_id, 0, None, None, None, w.year,
-                     *b))
+                     enc.quantize(b[0]), enc.quantize(b[1]), enc.quantize(b[2]), enc.quantize(b[3])))
     con.executemany(f"INSERT INTO water VALUES ({','.join('?' * 24)})", rows)
     con.executemany("INSERT INTO water_poly2 VALUES (?,?,?,?)", prow)
     con.executemany("INSERT INTO water_poly2_idx VALUES (?,?,?,?,?)", pidx)
@@ -251,7 +254,7 @@ def _write_points(con, pr, frags, order) -> None:
     for k, f in enumerate(frags):
         if f[0] in want:
             by_course.setdefault(f[0], []).append(k)
-    rows, idx = [], []
+    rows, idx, nodes = [], [], []
     for p in pr.points:
         frag_id = None
         if p.course_id is not None and p.course_id in by_course:
@@ -265,9 +268,16 @@ def _write_points(con, pr, frags, order) -> None:
                      p.qid, p.plwiki_title, p.height_m, p.height_source, p.course_id, p.role, p.main_source,
                      p.course_m, p.link_m, frag_id, qlon, qlat, p.osm_type, p.osm_id,
                      json.dumps(p.osm_ids), CLASS_CODE.get(p.cls or "", 0)))
-        idx.append((p.id, p.lon, p.lon, p.lat, p.lat))
+        if p.members_ll:
+            lons, lats = [m[0] for m in p.members_ll], [m[1] for m in p.members_ll]
+            idx.append((p.id, min(lons), max(lons), min(lats), max(lats)))
+            nodes.extend((p.id, enc.quantize(a), enc.quantize(b)) for a, b in p.members_ll)
+        else:
+            idx.append((p.id, p.lon, p.lon, p.lat, p.lat))
     con.executemany(f"INSERT INTO point VALUES ({','.join('?' * 21)})", rows)
     con.executemany("INSERT INTO point_idx VALUES (?,?,?,?,?)", idx)
+    con.executemany("INSERT INTO point_node VALUES (?,?,?)", nodes)
+    con.execute("CREATE INDEX point_node_point ON point_node(point_id)")
     con.executemany("INSERT INTO point_summary VALUES (?,?,?,?)", [(pid, *v) for pid, v in pr.summaries.items()])
     con.executemany("INSERT INTO point_image VALUES (?,?,?,?,?,?,?,?,?)",
                     [(pid, i["url"], i.get("width"), i.get("height"), i["page"], i.get("title"), i.get("author"),

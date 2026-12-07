@@ -56,6 +56,7 @@ TOUCH_M = 0.5
 LAKE_M = 15.0
 WD_MATCH_M = 200.0
 DAM_M = 50.0
+DAM_SHORE_M, DAM_SHORE_EXIT_M = 25.0, 300.0   # zapora przy brzegu, niedaleko wyjścia odpływu (Włocławek)
 DAM_WD_MAX_M = 500.0
 STATION_M = 1000.0
 SIMPLIFY_M = 3.0
@@ -477,6 +478,9 @@ def apply_attributes(waters: list[Water], wd, review: dict) -> None:
         elif w.name and not w.name_source:
             w.name_source = "osm"
         w.kind = kind_of(w.tag_water, w.name)
+        lab = (e.get("label") or "").strip()
+        if lab and w.name and lab != w.name and lab not in w.alt_names:
+            w.alt_names.append(lab)      # wyszukiwarka: „Jeziorko” (OSM) = „Jeziorko Kamionkowskie” (Wikidata)
         if e.get("plwiki"):
             w.plwiki_title = e["plwiki"]
         w.area_ha, w.area_source = w.area_osm_ha, "osm"
@@ -571,8 +575,13 @@ def assign_dams(waters: list[Water], dams: list[dict], fwd, net, course_of, cour
                 link = "wikidata"
         if link is None and w.exit_point is not None:
             ep = shapely.points(*w.exit_point)
-            cand = [int(i) for i in tree.query(ep, predicate="dwithin", distance=DAM_M) if ok[int(i)]]
-            for i in tree.query(ep, predicate="dwithin", distance=DAM_M):
+            # ≤ 50 m od wyjścia odpływu albo przy brzegu (≤ 25 m od obrysu) i ≤ 300 m od wyjścia: odpływ wychodzi
+            # jazem lub elektrownią obok zapory czołowej (Zapora Włocławek – 270 m od miejsca wyjścia Wisły)
+            near = [int(i) for i in tree.query(ep, predicate="dwithin", distance=DAM_SHORE_EXIT_M)]
+            near = [i for i in near if shapely.distance(geoms[i], ep) <= DAM_M
+                    or shapely.distance(geoms[i], w.geom) <= DAM_SHORE_M]
+            cand = [i for i in near if ok[i]]
+            for i in near:
                 if not ok[int(i)]:
                     review["dam_rejected"].append((w.name, dams[int(i)]["type"] + str(dams[int(i)]["id"]),
                                                    rej[int(i)]))
