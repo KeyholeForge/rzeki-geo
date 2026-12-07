@@ -289,6 +289,20 @@ def _ids(obj) -> set[int]:
     return out
 
 
+def _has_bdot_name(obj) -> bool:
+    """Czy w odpowiedzi jest woda z nazwą z BDOT10k (pole ``name_source``)."""
+    stack = [obj]
+    while stack:
+        o = stack.pop()
+        if isinstance(o, dict):
+            if o.get("name_source") in BDOT_SOURCES and "kind_label" in o:
+                return True
+            stack.extend(v for v in o.values() if isinstance(v, (dict, list)))
+        elif isinstance(o, list):
+            stack.extend(v for v in o if isinstance(v, (dict, list)))
+    return False
+
+
 class GeoDB:
     def __init__(self, path: str, cache_mb: int = 32, course_cache: int = 20000):
         self.path = str(path)
@@ -405,9 +419,12 @@ class GeoDB:
             return None
         return dict(zip(("url", "width", "height", "page", "title", "author", "license", "license_url"), r))
 
-    def attribution_for(self, course_ids) -> str:
-        """Podpis odpowiedzi: OSM zawsze, GUGiK (BDOT10k, PRNG), gdy któryś ciek ma nazwę z BDOT10k."""
+    def attribution_for(self, course_ids, obj=None) -> str:
+        """Podpis odpowiedzi: OSM zawsze, GUGiK (BDOT10k, PRNG), gdy któryś ciek albo woda (``obj``) ma nazwę
+        z BDOT10k."""
         if self.attribution_bdot:
+            if obj is not None and _has_bdot_name(obj):
+                return f"{self.attribution} {self.attribution_bdot}."
             for cid in course_ids:
                 row = self._course_row(cid)
                 if row and row["name_source"] in BDOT_SOURCES:
@@ -594,7 +611,7 @@ class GeoDB:
             if with_map and base["map"] is not None:
                 base["map"]["points"] = [{"i": i, "lon": p["lon"], "lat": p["lat"]}
                                          for i, p in enumerate(base["points"])]
-        base["attribution"] = self.attribution_for(_ids(base))
+        base["attribution"] = self.attribution_for(_ids(base), base)
         return base
 
     # --- schemat 2: wody stojące ------------------------------------------------------------------
@@ -801,7 +818,7 @@ class GeoDB:
         if not r:
             return None
         d = self.describe_water(r[0])
-        d["attribution"] = self.attribution_for(_ids(d))
+        d["attribution"] = self.attribution_for(_ids(d), d)
         d["data_version"] = self.version
         return d
 
@@ -871,8 +888,9 @@ class GeoDB:
                            "named_downstream": name}
             items.append({"key": row["key"], "name": row["name"], "kind": row["kind"],
                           "kind_label": WATER_KINDS.get(row["kind"], row["kind"]), "area_ha": row["area_ha"],
-                          "alt_names": row["alt_names"], "outflow": outflow})
-        return {"items": items, "total": total, "attribution": self.attribution, "data_version": self.version}
+                          "alt_names": row["alt_names"], "name_source": row["name_source"], "outflow": outflow})
+        return {"items": items, "total": total, "attribution": self.attribution_for((), items),
+                "data_version": self.version}
 
     # --- schemat 2: punkty (źródła i wodospady) -----------------------------------------------------
     def _point_row(self, pid: int) -> dict | None:

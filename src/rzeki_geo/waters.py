@@ -10,7 +10,8 @@ Kroki (``build_waters``):
 2. **Łączenie** stykających się poligonów (jezioro bywa narysowane z kilku): ta sama nazwa – zawsze; bez nazwy
    z bez nazwy albo bez nazwy z nazwanym – gdy wspólna krawędź ma ≥ ``SHARED_EDGE_M`` (10 m). Dwie różne nazwy
    nigdy się nie łączą; bezimienny kawałek dołącza do największego nazwanego sąsiada.
-3. **Próg D1-B**: nazwane bez względu na wielkość, bezimienne ≥ ``MIN_UNNAMED_HA`` (0,1 ha).
+3. **Nazwy z BDOT10k** (``OT_PTWP_A``, jeśli jest ``WORK/OT_PTWP_A.parquet``): bezimienna woda dostaje nazwę
+   „wody stojącej” pokrywającej ≥ 50 % jej powierzchni, gdy inna nazwa pokrywa < 25 %. **Próg D1-B**: nazwane bez względu na wielkość, bezimienne ≥ ``MIN_UNNAMED_HA`` (0,1 ha).
 4. **Rodzaj** z tagu ``water=*`` (§ 2.1), bez tagu – z nazwy; „zalane wyrobisko” tylko z tagu albo nazwy (D4).
    ``dam_reservoir`` – gdy zbiornik ma zaporę (krok 8) albo QID z ``P31 = Q131681``.
 5. **Nazwy**: ``name:pl`` → ``name``; inne nazwy z ``name`` (gdy różni się od ``name:pl``), ``alt_name``,
@@ -33,6 +34,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -48,6 +50,7 @@ KIND_FROM_TAG = {"lake": "lake", "pond": "pond", "fishpond": "fishpond", "reserv
                  "quarry_lake": "quarry", "flooded_quarry": "quarry"}
 QUARRY_NAME = re.compile(r"glinian|żwirown|wyrobisk|piaskowni|kamieniołom", re.I)
 MIN_UNNAMED_HA = 0.1
+MIN_SHARE, MAX_OTHER = 0.5, 0.25         # reguła nazw z BDOT10k OT_PTWP_A (jak dla linii)
 SHARED_EDGE_M = 10.0
 TOUCH_M = 0.5
 LAKE_M = 15.0
@@ -86,6 +89,7 @@ class Water:
     exit_point: tuple | None = None      # (x, y) miejsce, w którym odpływ główny opuszcza poligon
     exit_way: int | None = None
     year: int | None = None
+    prng_id: str | None = None
 
 
 @dataclass
@@ -187,8 +191,41 @@ def upstream_length(succ: np.ndarray, length: np.ndarray) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------------------------------
-def select_and_merge(areas: list[dict], polys, boundary_ll, log=print) -> list[Water]:
-    """Kroki 1–3: wybór, łączenie stykających się poligonów, próg D1-B."""
+def read_bdot_water(path):
+    """(poligony EPSG:2180, nazwy, identyfikatory PRNG) z ``OT_PTWP_A.parquet`` (``rzeki-geo bdot-water``)."""
+    import pyarrow.parquet as pq
+    t = pq.read_table(path, columns=["NAZWA", "IDENTYFIKATORPRNG", "GEOM"])
+    geoms = shapely.make_valid(shapely.force_2d(shapely.from_wkb(np.array(t.column("GEOM").to_pylist(),
+                                                                          dtype=object))))
+    return geoms, t.column("NAZWA").to_pylist(), t.column("IDENTYFIKATORPRNG").to_pylist()
+
+
+def bdot_names(geoms, b_geoms, b_names, b_prng) -> dict[int, tuple]:
+    """Bezimienna woda OSM dostaje nazwę obiektu BDOT10k „woda stojąca”, którego poligony pokrywają ≥ 50 % jej
+    powierzchni, jeśli żadna inna nazwa nie pokrywa ≥ 25 % (jak reguła 50/25 % dla linii)."""
+    if not len(geoms) or not len(b_geoms):
+        return {}
+    tree = STRtree(b_geoms)
+    a_i, b_i = tree.query(geoms, predicate="intersects")
+    inter = shapely.area(shapely.intersection(geoms[a_i], b_geoms[b_i]))
+    cover: dict[int, dict] = defaultdict(lambda: defaultdict(float))
+    prng: dict[tuple, str] = {}
+    for a, b, ar in zip(a_i, b_i, inter):
+        n = (b_names[b] or "").strip()
+        if n and ar > 0:
+            cover[int(a)][n] += float(ar)
+            prng.setdefault((int(a), n), b_prng[b])
+    out = {}
+    area = shapely.area(geoms)
+    for a, by in cover.items():
+        ranked = sorted(by.items(), key=lambda kv: -kv[1])
+        if ranked[0][1] >= MIN_SHARE * area[a] and (len(ranked) < 2 or ranked[1][1] < MAX_OTHER * area[a]):
+            out[a] = (ranked[0][0], prng[(a, ranked[0][0])])
+    return out
+
+
+def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None) -> list[Water]:
+    """Kroki 1–3: wybór, łączenie stykających się poligonów, nazwy z BDOT10k dla bezimiennych, próg D1-B."""
     idx = []
     for i, a in enumerate(areas):
         t = a["tags"]
@@ -240,8 +277,8 @@ def select_and_merge(areas: list[dict], polys, boundary_ll, log=print) -> list[W
     for j in range(len(idx)):
         groups[uf.find(j)].append(j)
 
-    out: list[Water] = []
     n_merged = 0
+    merged = []
     for root, js in groups.items():
         js.sort(key=lambda j: -area[j])
         if len(js) == 1:
@@ -249,8 +286,20 @@ def select_and_merge(areas: list[dict], polys, boundary_ll, log=print) -> list[W
         else:
             g = shapely.union_all(geoms[js])
             n_merged += 1
+        merged.append((js, g))
+    bdot_name = {}
+    if bdot is not None:
+        unnamed = [k for k, (js, g) in enumerate(merged) if not any(names[j] for j in js)]
+        got = bdot_names(np.array([merged[k][1] for k in unnamed], dtype=object), *bdot)
+        bdot_name = {unnamed[i]: v for i, v in got.items()}
+        log(f"wody: nazwy z BDOT10k OT_PTWP_A dla {len(bdot_name)} z {len(unnamed)} bezimiennych wód")
+    out: list[Water] = []
+    for k, (js, g) in enumerate(merged):
         named = [j for j in js if names[j]]
         name = names[named[0]] if named else None
+        prng = None
+        if k in bdot_name:
+            name, prng = bdot_name[k]
         alt = []
         for j in (named or js):
             for a in alts[j]:
@@ -270,7 +319,8 @@ def select_and_merge(areas: list[dict], polys, boundary_ll, log=print) -> list[W
         ar = areas[idx[main]]
         out.append(Water(id=len(out) + 1, members=[int(idx[j]) for j in js], geom=g, name=name, alt_names=alt,
                          tag_water=tw, osm_type="w" if ar["from_way"] else "r", osm_id=int(ar["id"]),
-                         tag_qid=tag_qid, area_osm_ha=a_ha))
+                         tag_qid=tag_qid, area_osm_ha=a_ha, prng_id=prng,
+                         name_source="bdot" if k in bdot_name else None))
     log(f"wody: {len(groups)} wód po łączeniu ({n_merged} złożonych z kilku poligonów), po progu D1-B "
         f"{len(out)} (nazwanych {sum(1 for w in out if w.name)})")
     return out
@@ -424,7 +474,7 @@ def apply_attributes(waters: list[Water], wd, review: dict) -> None:
         e = wd.item(w.qid) if (wd is not None and w.qid) else {}
         if not w.name and e.get("label") and w.qid_how == "osm":
             w.name, w.name_source = e["label"], "wikidata"
-        elif w.name:
+        elif w.name and not w.name_source:
             w.name_source = "osm"
         w.kind = kind_of(w.tag_water, w.name)
         if e.get("plwiki"):
@@ -688,7 +738,17 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
     opts = st.ctx.options
     fwd, inv = transformers()
     res = WaterResult()
-    waters = select_and_merge(data["areas"], polys, st.boundary, log)
+    work = opts.get("work", "work")
+    bdot = None
+    bpath = Path(opts.get("bdot_water") or Path(work) / "OT_PTWP_A.parquet")
+    if not opts.get("no_bdot_water") and bpath.exists():
+        bdot = read_bdot_water(bpath)
+        log(f"wody: BDOT10k OT_PTWP_A – {len(bdot[0])} nazwanych poligonów wody stojącej")
+        st.ctx.add_source("bdot_water", name="BDOT10k OT_PTWP_A, PRNG (GUGiK)",
+                          license="bez licencji (art. 40c ust. 5 PGiK)", attribution="Źródło: BDOT10k, PRNG – GUGiK",
+                          file=bpath.name)
+    waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot)
+    res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
     to_ll = inv.transform
     wd = st.ctx.shared.get("wdfeatures")
     res.stats["wikidata"] = match_wikidata(waters, wd, to_ll, log)

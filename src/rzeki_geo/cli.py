@@ -1,4 +1,4 @@
-"""Polecenie ``rzeki-geo``: extract, build, report, query, publish."""
+"""Polecenie ``rzeki-geo``: extract, bdot-water, build, report, query, publish."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,8 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
             "bdot": Path(a.bdot) if a.bdot else None, "stations": Path(a.stations) if a.stations else None,
             "image_overrides": Path(a.image_overrides) if a.image_overrides else Path(a.data) / "image_overrides.csv",
             "no_images": a.no_images, "no_waters": a.no_waters, "no_points": a.no_points,
-            "oxbow_as_river": a.oxbow_as_river}
+            "oxbow_as_river": a.oxbow_as_river, "no_bdot_water": a.no_bdot_water,
+            "bdot_water": Path(a.bdot_water) if a.bdot_water else None}
     mods = []
     for name in BUILTIN:
         if getattr(a, f"no_{name}"):
@@ -38,6 +39,11 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
             continue  # tytuły artykułów pochodzą z Wikidata
         mods.append(f"rzeki_geo.enrichers.{name}")
     return mods, opts
+
+
+def cmd_bdot_water(a):
+    from . import bdotwater
+    bdotwater.run(Path(a.work), _log)
 
 
 def cmd_build(a):
@@ -80,6 +86,10 @@ def main(argv=None):
     s.add_argument("--work", default=str(DEFAULT_WORK))
     s.set_defaults(fn=cmd_extract)
 
+    s = sub.add_parser("bdot-water", help="pobierz BDOT10k OT_PTWP_A (nazwy wód stojących) → WORK/OT_PTWP_A.parquet")
+    s.add_argument("--work", default=str(DEFAULT_WORK))
+    s.set_defaults(fn=cmd_bdot_water)
+
     s = sub.add_parser("build", help="cieki, topologia, baza geo-RRRRMMDD.db")
     s.add_argument("--work", default=str(DEFAULT_WORK))
     s.add_argument("--data", default=str(DEFAULT_DATA), help="katalog z course_overrides.csv itd.")
@@ -97,6 +107,9 @@ def main(argv=None):
     g.add_argument("--no-points", action="store_true", help="bez źródeł i wodospadów (schemat 2: tabela pusta)")
     g.add_argument("--oxbow-as-river", action="store_true",
                    help="starorzecza (water=oxbow) jako poligony rzeczne, jak w schemacie 1 (awaryjnie, D7)")
+    g.add_argument("--no-bdot-water", action="store_true", help="bez nazw wód stojących z BDOT10k OT_PTWP_A")
+    g.add_argument("--bdot-water", metavar="PLIK", help="GeoParquet OT_PTWP_A (domyślnie WORK/OT_PTWP_A.parquet, "
+                   "polecenie bdot-water)")
     g.add_argument("--bdot", metavar="PLIK", help="GeoParquet OT_SWRS_L (domyślnie WORK/OT_SWRS_L.parquet)")
     g.add_argument("--stations", metavar="PLIK", help="CSV stacji IMGW (domyślnie WORK/imgw_stations.csv)")
     g.add_argument("--image-overrides", metavar="PLIK", help="ręczne podpisy zdjęć: file,author "

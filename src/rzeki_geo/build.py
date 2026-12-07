@@ -222,7 +222,7 @@ def _write_waters(con, wr) -> None:
         b = bbox[w.id]
         rows.append((w.id, w.key, w.name, json.dumps(w.alt_names, ensure_ascii=False) if w.alt_names else None,
                      w.kind, round(w.area_ha, 3), w.area_source, round(w.area_osm_ha, 3), w.qid, w.plwiki_title,
-                     w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, None, 0, None, None, None, w.year,
+                     w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, w.prng_id, 0, None, None, None, w.year,
                      *b))
     con.executemany(f"INSERT INTO water VALUES ({','.join('?' * 24)})", rows)
     con.executemany("INSERT INTO water_poly2 VALUES (?,?,?,?)", prow)
@@ -382,7 +382,7 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
         "rzeki_geo_commit": _git_commit(),
         "attribution": ATTRIBUTION,
         # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z nazwą z BDOT10k/PRNG
-        "attribution_bdot": st.ctx.sources.get("bdot", {}).get("attribution", ""),
+        "attribution_bdot": (st.ctx.sources.get("bdot") or st.ctx.sources.get("bdot_water") or {}).get("attribution", ""),
         "sources": json.dumps({"osm": {"name": "OpenStreetMap", "license": "ODbL 1.0", "attribution": ATTRIBUTION},
                                **st.ctx.sources}, ensure_ascii=False),
         "boundary": json.dumps(boundary_blobs),

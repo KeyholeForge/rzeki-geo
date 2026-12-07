@@ -122,3 +122,17 @@ def test_schema1_db_still_works(synthetic_db, tmp_path):
     assert "waters" not in r and "points" not in r and "primary" not in r and "areas" not in r["map"]
     assert r["candidates"][0]["name"] == "Mała" and "source" not in r["candidates"][0]
     assert db.water("x") is None and db.search_points("ab")["items"] == []
+
+
+def test_bdot_names_rule():
+    """Reguła 50/25 % nazw z BDOT10k OT_PTWP_A."""
+    import numpy as np
+    import shapely
+    from rzeki_geo.waters import bdot_names
+    box = shapely.box
+    osm = np.array([box(0, 0, 100, 100), box(200, 0, 300, 100), box(400, 0, 500, 100)], dtype=object)
+    bd = np.array([box(0, 0, 100, 60),            # 60 % → „Staw A”
+                   box(200, 0, 260, 100), box(260, 0, 300, 100),   # 60 % i 40 % – niejednoznaczne
+                   box(400, 0, 440, 100)], dtype=object)           # 40 % – za mało
+    got = bdot_names(osm, bd, ["Staw A", "Staw B", "Staw C", "Staw D"], ["1", "2", "3", "4"])
+    assert got == {0: ("Staw A", "1")}
