@@ -59,8 +59,12 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 1. **Wyciąg** (`extract.py`). pyosmium, filtry w C++ (`TagFilter` + `BackReferenceWriter`):
    linie `waterway=river|stream|canal|tidal_channel|ditch|drain`, relacje `type=waterway`, poligony
    `natural=water` i `waterway=riverbank`, linia brzegu `natural=coastline`, granica Polski
-   (`ISO3166-1=PL`, `admin_level=2`). Drugi przebieg składa geometrię (węzły, multipoligony) do
-   `work/extract.pkl`.
+   (`ISO3166-1=PL`, `admin_level=2`), zatoki i akweny morskie (`natural=bay`, `place=sea` – obszary).
+   Drugi przebieg składa geometrię (węzły, multipoligony) do `work/extract.pkl`. Relacje z
+   `data/marine_relations.csv` (Zatoka Gdańska, Zatoka Pomorska, Zalew Wiślany – w wyciągu Geofabrik niepełne,
+   bo wychodzą poza Polskę) pobiera z API OSM (`/api/0.6/relation/{id}/full`, ogólny User-Agent, 1 s przerwy)
+   do `work/marine/` (ważne 30 dni; `extract` odświeża, `build --offline` czyta tylko pamięć podręczną, błąd
+   sieci → stara kopia i ostrzeżenie).
 2. **Cieki** (`courses.py`): (1) relacja `type=waterway` – członkowie z rolą `""`, `main_stream`, `side_stream`
    (bez `tributary`; odcinek z własnym tagiem `wikidata` innym niż relacji to osobny ciek); (2) spójne ciągi
    odcinków o tej samej nazwie (`name:pl`, potem `name`) – rozdziela homonimy; ciągi łączą się też przez łaty
@@ -122,6 +126,18 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
      plwiki; rozbieżność (rok > 1, wysokość > 10 %) → pole puste i wpis w raporcie;
    - stacje IMGW `lake`/`reservoir` (nazwa akwenu = nazwa lub inna nazwa wody, ≤ 1 km od brzegu);
    - geometria: uproszczenie 3 m, cięcie siatką 0,02° (flaga bit 0), R*Tree.
+   - **część morska** (`marine.py`, etap 1b; projekt jezior § 2.8, § 4.4, § 4.6, D8–D12): akwen „Morze
+     Bałtyckie” (Q545, aliasy „Bałtyk”, „Morze”) = twarze podziału granicy Polski (bufor 500 m) linią brzegu po
+     stronie wody, minus poligony rzek, wody o nazwie przecinającego je cieku (Martwa Wisła) i jeziora; kawałki
+     < 50 km² odpadają. Zalew `natural=water` + `water=lagoon` w ≥ 50 % w morzu → `marine=1` (Zalew
+     Szczeciński); bezimienne wody portowe w morzu – usunięte (część akwenu). Zatoki `natural=bay`/`place=sea`
+     z nazwą, w ≥ 50 % (część polska) w morzu → akwen, obcięty do morza w granicy; `kind=lagoon`, gdy
+     `water=lagoon` albo nazwa „Zalew…”. `parent_id` = najmniejszy akwen zawierający ≥ 95 % (inaczej Morze);
+     `part_label` („część zewnętrzna/wewnętrzna”), gdy nazwa podziału zawiera nazwę rodzica. Ujścia
+     (`water_mouth`): koniec cieku z ujściem do Bałtyku ≤ 500 m od najmniejszego akwenu. Stacje IMGW `sea`/`lagoon`
+     → akwen pod wodowskazem (≤ 1 km), inaczej po nazwie akwenu IMGW ≤ 5 km. Fragmenty linii brzegu (tabela
+     `coast`) do `shore_distance_m`. Poza morzem terytorialnym – `outside` jak dotąd (D10 = A, bez strefy
+     ekonomicznej). Wyłącznik `--no-marine`;
 9. **Źródła i wodospady** (`points.py`, projekt źródeł § 3–4): węzły `natural=spring` i `waterway=waterfall`
    (także drogi/obszary – punkt reprezentatywny); klasy R1 (węzeł początku cieku), R2 (≤ 25 m od początku), R3
    (na linii cieku), R4 (≤ 250 m); odsiew techniczny (źródło z dowolnym `amenity=*`, `man_made=*` poza `spring_box`,
@@ -141,20 +157,24 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 | `foreign_courses.csv` | cieki za granicą bez geometrii (Łaba, Dunaj, Niemen, Pregoła…) domykające łańcuchy; `mouth` jak wyżej albo `"nazwa@lat,lon"` |
 | `chain_connectors.csv` | krótkie łączniki i cieśniny w ujściu, które nie są ogniwami łańcucha |
 | `polder_zones.csv` | strefy polderów (WKT, lon lat) dla reguły Żuław |
+| `marine_relations.csv` | relacje akwenów morskich pobierane w całości z API OSM: `relation,name,note` (wersje trafiają do `meta.marine_relations`) |
 
 Każdy wiersz to „zmiana w bazie” w rozumieniu ODbL 4.6 – dlatego te pliki są publiczne.
 
 ## Schemat bazy `geo-RRRRMMDD.db`
 
 `meta.schema_version` = 2 (zmiana tylko dodająca: tabele schematu 1 bez zmian; `lookup` czyta oba schematy,
-sprawdzając obecność tabel). Część morska (projekt jezior § 2.8, D8–D12) to etap 1b: tabela `water_mouth` jest
-pusta, `water.marine` = 0, `parent_id`, `part_label`, `area_pl_ha` = NULL.
+sprawdzając obecność tabel). Część morska (etap 1b) dodała tabelę `coast`, kolumny `lon`, `lat` w `water_station`
+i wypełnia `water.marine`, `parent_id`, `part_label`, `area_pl_ha`, `water_mouth`; `lookup` działa też na bazie
+z etapu 1a (bez tych danych).
 
 ```
 meta(key PK, value)   -- schema_version, version, osm_timestamp, built_at, rzeki_geo_commit, attribution,
                       -- attribution_bdot („Źródło: BDOT10k, PRNG – GUGiK”, gdy krok 7 działał),
                       -- sources (JSON: źródło → nazwa, licencja, podpis), boundary (JSON: base64 poligonów
-                      -- granicy z buforem 500 m), params, quality, etl_stats (JSON, z liczbami rozszerzeń)
+                      -- granicy z buforem 500 m), params, quality, etl_stats (JSON, z liczbami rozszerzeń),
+                      -- review (listy do przeglądu), marine_relations (JSON: id, nazwa, wersja, znacznik czasu
+                      -- relacji pobranych z API OSM)
 course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind /*river|stream|canal|ditch|drain*/,
        mouth_id /*id | -1 | -2 | -3 | NULL*/, qid, plwiki_title, length_km,
        name_source /*osm|osm+bdot|bdot|wikidata|manual*/, mouth_source /*osm|gap|p403|manual*/,
@@ -167,15 +187,18 @@ water_poly(id PK, course_id, geom BLOB) + water_poly_idx USING rtree(...)
 course_station(course_id, station_id, distance_m, on_course)
 -- schemat 2: wody stojące
 water(id PK, key UNIQUE /*QID | wa<droga> | ra<relacja> | NULL = bezimienna*/, name, alt_names /*JSON*/,
-      kind /*lake|pond|fishpond|reservoir|dam_reservoir|basin|lagoon|oxbow|moat|quarry|water*/,
+      kind /*lake|pond|fishpond|reservoir|dam_reservoir|basin|lagoon|oxbow|moat|quarry|water|bay|sea*/,
       area_ha, area_source /*osm|wikidata*/, area_osm_ha /*NULL = area_ha*/, qid, plwiki_title,
       name_source /*osm|bdot|wikidata*/, outflow_course_id, osm_type, osm_id, prng_id /*BDOT10k*/,
-      marine /*0; 1b*/, parent_id, part_label, area_pl_ha /*NULL; 1b*/, year,
+      marine /*1 – akwen morski*/, parent_id /*akwen nadrzędny*/, part_label /*„część zewnętrzna”…*/,
+      area_pl_ha /*powierzchnia części w Polsce*/, year,
       bbox_min_lon, bbox_max_lon, bbox_min_lat, bbox_max_lat /*INTEGER, 1e-5°*/)
-water_poly2(id PK, water_id, flags /*bit 0: kawałek cięty siatką 0,02°*/, geom BLOB) + water_poly2_idx USING rtree
-water_course(water_id, course_id, role /*in|out|through*/)
-water_mouth(course_id PK, water_id, lon, lat)                       -- pusta (etap 1b)
-water_station(water_id, station_id, distance_m)
+water_poly2(id PK, water_id, flags /*bit 0: kawałek cięty siatką 0,02°; bit 1: akwen morski*/, geom BLOB)
+      + water_poly2_idx USING rtree
+water_course(water_id, course_id, role /*in|out|through|mouth|named_poly*/)
+water_mouth(course_id PK, water_id, lon, lat)                       -- ujście cieku do akwenu morskiego
+water_station(water_id, station_id, distance_m, lon, lat)           -- lon/lat: wodowskaz (1e-5°)
+coast(id PK, geom BLOB) + coast_idx USING rtree                     -- linia brzegu po polskiej stronie, ≤ 2 km
 water_dam(water_id PK, name, qid, osm_type, osm_id, river_course_id, year, year_src /*wd_res|wd_dam|osm|plwiki*/,
           height_m, height_src /*wd|osm|plwiki*/, plwiki_title /*gdy rok lub wysokość z plwiki*/, link /*wikidata|geom*/)
 water_summary(water_id PK, text, plwiki_title, revision), water_image(water_id PK, …jak image)
@@ -249,7 +272,22 @@ odpowiedzi to podpis OSM, a gdy w odpowiedzi jest ciek z nazwą z BDOT10k – ta
   uproszczenie 10 m), `map.points[]`;
 - wyszukiwarka: cała nazwa → początek → słowo → fragment (bez polskich znaków), także po innych nazwach i etykiecie
   Wikidata; dla wód także bez członu rodzajowego („Jezioro Kamionkowskie” → „Jeziorko Kamionkowskie”, po pełnych
-  dopasowaniach); w grupie: nazwa przed aliasem, potem największa woda / wodospad przed źródłem.
+  dopasowaniach); w grupie: nazwa przed aliasem, potem największa woda / wodospad przed źródłem (aliasy morza
+  liczą się jak nazwa: „bałtyk” → Morze Bałtyckie przed jeziorami „Bałtyk”).
+
+**Część morska** (etap 1b, gdy baza ma `water.marine`):
+
+- akwen morski trafia do `waters`, gdy punkt jest w nim albo na lądzie ≤ max(300 m, `R`) od niego (D8: plaża,
+  molo, port) – zawsze jeden: najmniejszy nazwany (D9; przy równej odległości ± 50 m mniejszy); podział z
+  `part_label` jest pokazywany jako cały akwen nadrzędny (`display_name` „Zatoka Pucka”, `part_label`
+  „część zewnętrzna”, `part_key`);
+- pola akwenu: `marine: true`, `area_pl_ha`, `parents` (łańcuch akwenów do Morza), `shore_distance_m` (w wodzie,
+  do linii brzegu; `null` na lądzie), `mouths` (do 3 cieków uchodzących ≤ 2 km), `stations` (wodowskazy akwenu i
+  jego podakwenów, do 2, ≤ 30 km), `connections` (dla zalewów: cieki łączące z morzem), `chain: []`, `sea: baltic`;
+- `primary`: w akwenie morskim `water`, chyba że punkt leży w poligonie rzeki należącej do cieku (Przekop Wisły,
+  Odra w Szczecinie, Martwa Wisła – ciek pierwszy, bez regresji);
+- karta cieku ma `mouth_water` (zatoka lub zalew, do którego uchodzi; dla podziałów – cały akwen; `null` przy
+  ujściu do otwartego morza); karta akwenu (`/v1/waters/{key}`) – `parents`, `mouths`, stacje rodziny akwenów.
 
 ## Punkt rozszerzeń (kroki 3c, 4, 5, 7)
 
@@ -379,7 +417,7 @@ Warstw MPHP Wód Polskich nie używamy; `mphp_id` to atrybut obiektu BDOT10k.
 `uv run pytest`: kodowanie, topologia na małych grafach, lookup na syntetycznej bazie (także schemat 2:
 `tests/test_schema2.py` – zbiornik z zaporą, staw nad i pod progiem, źródło, wodospad, odsiew, baza schematu 1),
 a gdy istnieją `tests/geo_points.csv` i zbudowana baza (najnowsza `out/geo-*.db` albo `RZEKI_GEO_DB`) – lista
-testowa (`tests/geo_points.md`; QID sprawdzany, gdy baza ma QID). Kolumny schematu 2: `expected_primary` i `checks`
+testowa (`tests/geo_points.md`; QID sprawdzany, gdy baza ma QID; punkty morskie z prefiksem `morze_`). Kolumny schematu 2: `expected_primary` i `checks`
 (asercje `ścieżka=wartość`, `~` – zawiera, `>=`…; korzenie `water`, `waters`, `point`, `points`, `cand`, `cands`;
 skróty `nowater`, `nopoint`, `nodam`); wiersze `search:waters|points` sprawdzają wyszukiwarkę. Na bazie schematu 1
 wiersze schematu 2 są pomijane.
@@ -420,12 +458,27 @@ wiersze schematu 2 są pomijane.
 | `nearby` (200 losowych punktów, z mapką) | p50 0,5 ms, p95 1,7 ms, maks. 3,9 ms; JSON p50 4,9 kB, p95 19,4 kB; proces z bazą 54 MB RSS |
 | lista testowa | 78/78 (32 dawne + 46 schematu 2, bez punktów morskich) |
 
+## Pomiar części morskiej (2026-12-07, Mac, ten sam PBF, `build --offline`)
+
+| Miara | Wartość |
+|---|---|
+| wyciąg (`extract`) | 145 s, szczyt 4,0 GB RAM; 73 zatoki i akweny morskie; 3 relacje z API OSM (Zatoka Gdańska v77, Zatoka Pomorska v89, Zalew Wiślany v117; 4,5 MB) |
+| budowa (`build`) | 175 s, krok morski 15 s; szczyt 7,4–9,1 GB RAM (ten sam kod etapu 1a na tej maszynie: 7,8 GB, `--no-marine`: 8,1 GB) |
+| baza | **223,7 MB** (+1,4 MB względem 222,3 MB); `coast` 0,3 MB z indeksem, `water_mouth` 16 kB |
+| akweny | 24: Morze Bałtyckie (10 706 km² w Polsce), 20 zatok, 3 zalewy (Szczeciński, Wiślany, Kamieński); ujścia 357 (92 nazwanych cieków); stacje IMGW `sea`/`lagoon` 18 z 18 |
+| progi „morze” § 7.2 | akweny z § 2.8.1 z poprawnym rodzicem 24 z 24; akweny spoza tabeli 0 (6 zatok jezior odrzuconych); cieki bez regresji (98,6 / 96,1 / 91,2 %) |
+| `nearby` 200 losowych punktów | p50 0,5 ms, p95 1,9 ms, maks. 3,8 ms; JSON p95 19,9 kB |
+| `nearby` 50 punktów wybrzeża (≤ ok. 2 km od linii brzegu) | p50 0,8 ms, p95 2,3 ms, maks. 2,4 ms; JSON p95 12,2 kB |
+| proces z bazą (`lookup`, 400 zapytań) | 62 MB RSS |
+| lista testowa | 101/101 (78 dotychczasowych + 20 punktów morskich + 3 wyszukiwania) |
+
 ## Znane ograniczenia
 
-- **Etap 1b – część morska** (projekt jezior § 2.8, § 4.4 morskie, § 4.6, D8–D12): akweny morskie, zatoki,
-  `water_mouth`, `marine`, `parent_id`, stacje `lagoon`/`sea` – jeszcze nie; kolumny są w schemacie (NULL/0).
-  Zalew Szczeciński i Zalew Wiślany są dziś zwykłą wodą `lagoon`.
-- Baza ma 222 MB – powyżej celu 220 MB z § 7.2 projektu jezior, poniżej limitu 250 MB z D1.
+- Część morska: najmniejszy nazwany akwen pochodzi z OSM, więc plaża w Świnoujściu daje „Zatoka Świdna” (droga
+  w1229895489, 489 ha, w Zatoce Pomorskiej), a nie samą Zatokę Pomorską. Zalew Szczeciński łączy się z morzem
+  przez Świnę i Dziwnę; Piana (Peenestrom) jest w Niemczech, poza wyciągiem. Kontroli nazw zatok z PRNG nie ma.
+  Morze poza morzem terytorialnym – `outside` (D10 = A).
+- Baza przekracza cel 220 MB z § 7.2 projektu jezior (wartość w pomiarze niżej), mieści się w limicie twardym 250 MB.
 - Źródła i wodospady z tagiem `wikidata`, których element nie ma `P31` (Wywierzysko Chochołowskie, Wodospad
   Wielki…), nie dostają QID – reguła „P31 podklasą źródła/wodospadu” (lista w `rzeki-geo report`; poprawka
   w Wikidata).
