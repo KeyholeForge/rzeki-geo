@@ -20,6 +20,17 @@ Promienie (zgodnie z § 1.1 architektury v4):
   ``outside``: poza Polską (granica z buforem 500 m – rzeki graniczne działają z obu brzegów);
 * mapka: fragmenty ≤ 2 km od punktu; rowy i rowy odwadniające bez nazwy tylko ≤ 1 km (rozmiar odpowiedzi).
 
+Schemat 2 (baza z tabelami ``water*`` i ``point`` – sprawdzane osobno, baza schematu 1 działa jak dotąd):
+
+* ``waters`` – wody stojące ≤ ``R`` (maks. 3, rosnąco wg odległości do brzegu; 0 m i ``inside`` w poligonie),
+  ``primary`` – ``water`` | ``course`` | ``None`` (projekt jezior § 4.2: w poligonie wody karta wody, chyba że punkt
+  leży też w poligonie rzeki; na brzegu reguła karta/lista z marginesem ``max(25 m, accuracy_m)``; przy słabym GPS
+  ``None``), ``map.areas`` – zarys wód z ``waters`` w oknie 2 km (uproszczony ok. 10 m);
+* ``points`` – źródła i wodospady (maks. 5): punkt „Jesteś przy” (``at``, ≤ ``max(50 m, accuracy_m)``), punkty
+  na cieku z ``candidates[0]`` w promieniu 3 km (z ``along``: w górę / w dół wzdłuż cieku), inne ≤ ``R``;
+  kandydaci i karta cieku dostają ``source`` (źródło głównego początku) i ``points`` (wodospady na cieku);
+* ``water(key)``, ``point(key)``, ``search_waters(q)``, ``search_points(q)`` – karty i wyszukiwarka bez pozycji.
+
 Odpowiedź – patrz ``GeoDB.nearby``. Linie mapki w formacie „encoded polyline” (precyzja 5, ``encoding``).
 """
 from __future__ import annotations
@@ -29,6 +40,7 @@ import json
 import math
 import sqlite3
 import threading
+import unicodedata
 from collections import OrderedDict
 
 from . import encoding as enc
@@ -52,6 +64,136 @@ F_UNDERGROUND, F_IN_POLY = 1, 2
 _COURSE_COLS = "id, key, name, alt_names, kind, mouth_id, qid, plwiki_title, length_km, name_source, mouth_source"
 BDOT_SOURCES = ("bdot", "osm+bdot")
 WIKI_LICENSE = ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/deed.pl")
+
+# --- schemat 2: wody stojące i punkty ---------------------------------------------------------------
+MAX_WATERS = 3
+MAX_POINTS = 5
+AT_POINT_M = 50.0
+POINTS_COURSE_R = 3000.0
+AREA_SIMPLIFY_M = 10.0
+MAX_INFLOWS = 10
+COURSE_POINTS_MAX = 20
+GRID_Q = 2000            # siatka cięcia water_poly2: 0,02° = 2000 × 1e-5°
+WATER_KINDS = {"lake": "jezioro", "pond": "staw", "fishpond": "staw rybny", "reservoir": "zbiornik",
+               "dam_reservoir": "zbiornik zaporowy", "basin": "zbiornik retencyjny", "lagoon": "zalew",
+               "oxbow": "starorzecze", "moat": "fosa", "quarry": "zalane wyrobisko", "water": "zbiornik wodny",
+               "bay": "zatoka", "sea": "morze"}
+WATER_UNNAMED = {"lake": "Jezioro bez nazwy", "pond": "Staw bez nazwy", "fishpond": "Staw rybny bez nazwy",
+                 "reservoir": "Zbiornik bez nazwy", "dam_reservoir": "Zbiornik zaporowy bez nazwy",
+                 "basin": "Zbiornik retencyjny bez nazwy", "lagoon": "Zalew bez nazwy",
+                 "oxbow": "Starorzecze bez nazwy", "moat": "Fosa bez nazwy", "quarry": "Zalane wyrobisko bez nazwy",
+                 "water": "Zbiornik wodny bez nazwy"}
+POINT_KINDS = {"spring": "źródło", "waterfall": "wodospad"}
+POINT_UNNAMED = {"spring": "Źródło bez nazwy", "waterfall": "Wodospad bez nazwy"}
+FALL_QUERY = ("wodosp", "siklaw", "kaskad", "wodogrzm")
+_WATER_COLS = ("id, key, name, alt_names, kind, area_ha, area_source, qid, plwiki_title, name_source, "
+               "outflow_course_id, osm_type, osm_id, year, marine")
+_POINT_COLS = ("id, key, kind, name, alt_names, qid, plwiki_title, height_m, height_source, course_id, role, "
+               "main_source, course_m, link_m, frag_id, lon, lat, osm_type, osm_id")
+
+
+def slug(text: str) -> str:
+    """Klucz wyszukiwarki (jak ``rivers.slug`` serwera): bez polskich znaków i wielkości liter."""
+    text = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return "-".join("".join(c if c.isalnum() else " " for c in text).split())
+
+
+def _rank(name: str, needle: str) -> int | None:
+    if name == needle:
+        return 0
+    if name.startswith(needle):
+        return 1
+    if f"-{needle}" in name:
+        return 2
+    if needle in name:
+        return 3
+    return None
+
+
+def _edge_dist2(xs, ys, skip=None):
+    """Najmniejszy kwadrat odległości (0, 0) od krawędzi zamkniętego pierścienia (z pominięciem ``skip(i)``)."""
+    best = math.inf
+    n = len(xs)
+    for i in range(n):
+        if skip is not None and skip(i):
+            continue
+        ax, ay = xs[i], ys[i]
+        bx, by = xs[(i + 1) % n], ys[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        if L > 0:
+            t = -(ax * dx + ay * dy) / L
+            t = 0.0 if t < 0 else (1.0 if t > 1 else t)
+            px, py = ax + t * dx, ay + t * dy
+        else:
+            px, py = ax, ay
+        d = px * px + py * py
+        if d < best:
+            best = d
+    return best
+
+
+def _dp(xs, ys, tol):
+    """Douglas–Peucker dla łamanej w metrach lokalnych; zwraca indeksy zachowanych punktów."""
+    n = len(xs)
+    if n <= 2:
+        return list(range(n))
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    t2 = tol * tol
+    while stack:
+        a, b = stack.pop()
+        ax, ay, bx, by = xs[a], ys[a], xs[b], ys[b]
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        best, bi = -1.0, -1
+        for i in range(a + 1, b):
+            px, py = xs[i] - ax, ys[i] - ay
+            if L > 0:
+                t = (px * dx + py * dy) / L
+                t = 0.0 if t < 0 else (1.0 if t > 1 else t)
+                qx, qy = px - t * dx, py - t * dy
+            else:
+                qx, qy = px, py
+            d = qx * qx + qy * qy
+            if d > best:
+                best, bi = d, i
+        if best > t2:
+            keep[bi] = True
+            stack.append((a, bi))
+            stack.append((bi, b))
+    return [i for i in range(n) if keep[i]]
+
+
+def _clip_ring(pts, x0, y0, x1, y1):
+    """Sutherland–Hodgman: pierścień (lista (x, y)) przycięty do prostokąta."""
+    def clip(points, inside, inter):
+        out = []
+        if not points:
+            return out
+        prev = points[-1]
+        for cur in points:
+            if inside(cur):
+                if not inside(prev):
+                    out.append(inter(prev, cur))
+                out.append(cur)
+            elif inside(prev):
+                out.append(inter(prev, cur))
+            prev = cur
+        return out
+
+    def ix(x):
+        return lambda p, q: (x, p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]))
+
+    def iy(y):
+        return lambda p, q: (p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]), y)
+    pts = clip(pts, lambda p: p[0] >= x0, ix(x0))
+    pts = clip(pts, lambda p: p[0] <= x1, ix(x1))
+    pts = clip(pts, lambda p: p[1] >= y0, iy(y0))
+    pts = clip(pts, lambda p: p[1] <= y1, iy(y1))
+    return pts
 
 
 def radius_for(accuracy_m: float | None) -> float:
@@ -164,7 +306,15 @@ class GeoDB:
         self.attribution_bdot = self.meta.get("attribution_bdot") or ""
         cols = {r[1] for r in con.execute("PRAGMA table_info(course)")}
         self._cols = _COURSE_COLS + (", mphp_id" if "mphp_id" in cols else "")
-        self._has_image = con.execute("SELECT 1 FROM sqlite_master WHERE name='image'").fetchone() is not None
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
+        self._has_image = "image" in tables
+        self.schema_version = int(self.meta.get("schema_version") or 1)
+        # schemat 2: każda grupa tabel sprawdzana osobno (baza bez wód albo bez punktów działa jak dotąd)
+        self._has_water = {"water", "water_poly2", "water_poly2_idx", "water_course"} <= tables
+        self._has_water_extra = {t: t in tables for t in ("water_station", "water_dam", "water_summary", "water_image")}
+        self._has_point = {"point", "point_idx"} <= tables
+        self._has_point_extra = {t: t in tables for t in ("point_summary", "point_image")}
+        self._search_cache = {}
 
     # --- połączenie i cache --------------------------------------------------------------------
     def _conn(self) -> sqlite3.Connection:
@@ -282,6 +432,11 @@ class GeoDB:
             "summary": self.summary(cid),
             "image": self.image(cid),
         })
+        if self._has_point:
+            d["source"] = self.course_source(cid)
+            pts, total = self.course_points(cid)
+            d["points"] = pts
+            d["points_total"] = total
         return d
 
     def course(self, key: str) -> dict | None:
@@ -340,6 +495,11 @@ class GeoDB:
         R = radius_for(acc)
         base = {"schema": SCHEMA, "radius_m": R, "accuracy_m": acc, "candidates": [], "nearest": None,
                 "map": None, "attribution": self.attribution, "data_version": self.version}
+        if self._has_water:
+            base["waters"] = []
+            base["primary"] = None
+        if self._has_point:
+            base["points"] = []
         if not self.inside_poland(lat, lon):
             base["mode"] = "outside"
             return base
@@ -347,7 +507,7 @@ class GeoDB:
         kx, ky = _scales(lat)
         lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
         fetch_r = max(R, MAP_R if with_map else R)
-        best: dict[int, list] = {}   # course_id -> [d2, underground, px, py, surface_d2]
+        best: dict[int, list] = {}   # course_id -> [d2, underground, px, py, surface_d2, frag_id]
         frag_list = []
         for fid, cid, flags, geom in self._frags(lat, lon, fetch_r, kx, ky):
             lons, lats = enc.decode_line_int(geom)
@@ -358,10 +518,10 @@ class GeoDB:
             b = best.get(cid)
             under = bool(flags & F_UNDERGROUND)
             if b is None:
-                best[cid] = [d2, under, px, py, math.inf if under else d2]
+                best[cid] = [d2, under, px, py, math.inf if under else d2, fid]
             else:
                 if d2 < b[0]:
-                    b[0], b[1], b[2], b[3] = d2, under, px, py
+                    b[0], b[1], b[2], b[3], b[5] = d2, under, px, py, fid
                 if not under and d2 < b[4]:
                     b[4] = d2
         # lustro wody: poligony rzek
@@ -416,8 +576,522 @@ class GeoDB:
             base["nearest"] = self._nearest(lat, lon, kx, ky, best)
         if with_map:
             base["map"] = self._map(frag_list, {cid for _, cid in cands})
+
+        # --- schemat 2: wody stojące i punkty ---
+        if self._has_water:
+            found = self._waters_near(lat, lon, R, kx, ky)
+            base["waters"] = [self._water_entry(wid, d, inside) for d, inside, wid in found]
+            base["primary"] = self._primary(found, cands, dist, acc, mode)
+            if with_map and base["map"] is not None:
+                base["map"]["areas"] = self._areas(lat, lon, kx, ky, [wid for _, _, wid in found])
+        if self._has_point:
+            base["points"] = self._points_near(lat, lon, acc, R, kx, ky, cands, best)
+            for c in base["candidates"]:
+                if c.get("source"):
+                    s = c["source"]
+                    s["distance_m"] = round(math.hypot((s["lon"] - lon) * enc.SCALE * kx,
+                                                       (s["lat"] - lat) * enc.SCALE * ky), 1)
+            if with_map and base["map"] is not None:
+                base["map"]["points"] = [{"i": i, "lon": p["lon"], "lat": p["lat"]}
+                                         for i, p in enumerate(base["points"])]
         base["attribution"] = self.attribution_for(_ids(base))
         return base
+
+    # --- schemat 2: wody stojące ------------------------------------------------------------------
+    def _waters_near(self, lat, lon, r_m, kx, ky) -> list[tuple]:
+        """[(odległość do brzegu, w_poligonie, water_id)] dla wód ≤ ``r_m``, rosnąco, maks. ``MAX_WATERS``."""
+        dlat = r_m / (ky * enc.SCALE)
+        dlon = r_m / (kx * enc.SCALE)
+        lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
+        rows = self._conn().execute(
+            "SELECT p.water_id, p.flags, p.geom FROM water_poly2_idx i JOIN water_poly2 p ON p.id = i.id "
+            "WHERE i.max_lon >= ? AND i.min_lon <= ? AND i.max_lat >= ? AND i.min_lat <= ?",
+            (lon - dlon, lon + dlon, lat - dlat, lat + dlat)).fetchall()
+        res: dict[int, list] = {}
+        for wid, flags, geom in rows:
+            rings = enc.decode_polygon_int(geom)
+            loc = [([(v - lon0) * kx for v in xs], [(v - lat0) * ky for v in ys], xs, ys) for xs, ys in rings]
+            inside = _ring_contains(loc[0][0], loc[0][1]) and not any(_ring_contains(h[0], h[1]) for h in loc[1:])
+            d2 = math.inf
+            for lx, ly, qx, qy in loc:
+                skip = None
+                if flags & 1:   # krawędzie cięcia siatką nie są brzegiem
+                    n = len(qx)
+
+                    def skip(i, qx=qx, qy=qy, n=n):
+                        j = (i + 1) % n
+                        return ((qx[i] == qx[j] and qx[i] % GRID_Q == 0)
+                                or (qy[i] == qy[j] and qy[i] % GRID_Q == 0))
+                d2 = min(d2, _edge_dist2(lx, ly, skip))
+            r = res.setdefault(wid, [math.inf, False])
+            if inside:
+                r[1] = True
+            r[0] = min(r[0], d2)
+        out = []
+        for wid, (d2, inside) in res.items():
+            d = 0.0 if inside else math.sqrt(d2)
+            if d <= r_m:
+                out.append((round(d, 1), inside, wid))
+        out.sort()
+        return out[:MAX_WATERS]
+
+    def _primary(self, found, cands, dist, acc, mode) -> str | None:
+        """Podpowiedź serwera (projekt jezior § 4.2)."""
+        if acc is not None and acc > WEAK_ACCURACY_M:
+            return None
+        if not found:
+            return "course" if mode == "card" else None
+        d_w, inside, _ = found[0]
+        in_river = any(dist[cid][2] for _, cid in cands)
+        if inside:
+            return "course" if in_river else "water"
+        if not cands:
+            return "water"
+        d_c = cands[0][0]
+        margin = max(CARD_MARGIN_M, acc or 0.0)
+        if d_c - d_w > margin:
+            return "water"
+        if d_w - d_c > margin and mode == "card":
+            return "course"
+        return None
+
+    def _water_row(self, wid: int) -> dict | None:
+        r = self._conn().execute(f"SELECT {_WATER_COLS} FROM water WHERE id=?", (wid,)).fetchone()
+        if r is None:
+            return None
+        keys = [c.strip() for c in _WATER_COLS.split(",")]
+        row = dict(zip(keys, r))
+        row["alt_names"] = json.loads(row["alt_names"]) if row["alt_names"] else []
+        return row
+
+    def describe_water(self, wid: int) -> dict | None:
+        """Opis wody bez pozycji: nazwa, rodzaj, powierzchnia, cieki, łańcuch odpływu, stacje, zapora, wstęp."""
+        row = self._water_row(wid)
+        if row is None:
+            return None
+        con = self._conn()
+        d = {"key": row["key"], "name": row["name"],
+             "display_name": row["name"] or WATER_UNNAMED.get(row["kind"], "Zbiornik wodny bez nazwy"),
+             "kind": row["kind"], "kind_label": WATER_KINDS.get(row["kind"], row["kind"]),
+             "alt_names": row["alt_names"], "qid": row["qid"], "plwiki_title": row["plwiki_title"],
+             "area_ha": None if row["area_ha"] is None else round(row["area_ha"], 1 if row["area_ha"] < 100 else 0),
+             "area_source": row["area_source"], "name_source": row["name_source"], "marine": bool(row["marine"]),
+             "osm": {"type": row["osm_type"], "id": row["osm_id"]}}
+        if row["year"]:
+            d["year"] = row["year"]
+        roles: dict[str, list] = {"in": [], "out": [], "through": []}
+        for cid, role in con.execute("SELECT course_id, role FROM water_course WHERE water_id=?", (wid,)):
+            r = self._course_row(cid)
+            if r is not None:
+                roles.setdefault(role, []).append(r)
+        out_id = row["outflow_course_id"]
+
+        def order(rs):
+            return sorted(rs, key=lambda r: (r["name"] is None, -(r["length_km"] or 0)))
+        d["through"] = [self._brief(r) for r in order(roles["through"]) if r["id"] != out_id or r["name"]]
+        inflows = order([r for r in roles["in"] if r["id"] != out_id])
+        d["inflows"] = [self._brief(r) for r in inflows[:MAX_INFLOWS]]
+        d["inflows_total"] = len(inflows)
+        if out_id is not None and self._course_row(out_id) is not None:
+            orow = self._course_row(out_id)
+            chain_rows, sea = self.chain(out_id)
+            trib = next((r for r in chain_rows if r["name"]), None)
+            d["outflow"] = self._brief(orow)
+            d["outflow"]["tributary_of"] = self._brief(trib) if trib and not orow["name"] else None
+            d["chain"] = [self._brief(r) for r in chain_rows]
+            d["sea"] = SEAS[sea][0] if sea is not None else None
+            d["sea_name"] = SEAS[sea][1] if sea is not None else None
+            d["chain_complete"] = sea is not None
+        else:
+            d.update({"outflow": None, "chain": [], "sea": None, "sea_name": None, "chain_complete": False})
+        d["stations"] = []
+        if self._has_water_extra["water_station"]:
+            d["stations"] = [{"station_id": s, "distance_m": dm} for s, dm in con.execute(
+                "SELECT station_id, distance_m FROM water_station WHERE water_id=? ORDER BY distance_m", (wid,))]
+        d["river_key"] = None   # uzupełnia serwer (akwen IMGW → river_key)
+        d["summary"] = self._sub_summary("water_summary", "water_id", wid)
+        d["image"] = self._sub_image("water_image", "water_id", wid)
+        dam = self._dam(wid) if self._has_water_extra["water_dam"] else None
+        if dam:
+            d["dam"] = dam
+        return d
+
+    def _dam(self, wid: int) -> dict | None:
+        r = self._conn().execute("SELECT name, qid, osm_type, osm_id, river_course_id, year, year_src, height_m, "
+                                 "height_src, plwiki_title, link FROM water_dam WHERE water_id=?", (wid,)).fetchone()
+        if not r:
+            return None
+        name, qid, osm_type, osm_id, river, year, year_src, height, height_src, title, link = r
+        rrow = self._course_row(river) if river is not None else None
+        if not any((name, qid, rrow, year, height)):
+            return None
+        sources = ["osm"]
+        if link == "wikidata" or qid or year_src in ("wd_res", "wd_dam") or height_src == "wd":
+            sources.append("wikidata")
+        if "plwiki" in (year_src, height_src):
+            sources.append("wikipedia")
+        dam = {"name": name, "qid": qid, "river": self._brief(rrow) if rrow else None, "year": year,
+               "height_m": height, "source": link, "sources": sources}
+        if title and "wikipedia" in sources:
+            dam["wiki"] = {"title": title, "url": "https://pl.wikipedia.org/wiki/" + title.replace(" ", "_")}
+        return dam
+
+    def _sub_summary(self, table, col, oid) -> dict | None:
+        if not (self._has_water_extra.get(table) or self._has_point_extra.get(table)):
+            return None
+        r = self._conn().execute(f"SELECT text, plwiki_title, revision FROM {table} WHERE {col}=?", (oid,)).fetchone()
+        if not r:
+            return None
+        url = "https://pl.wikipedia.org/wiki/" + r[1].replace(" ", "_") if r[1] else None
+        return {"text": r[0], "plwiki_title": r[1], "revision": r[2], "url": url,
+                "license": WIKI_LICENSE[0], "license_url": WIKI_LICENSE[1]}
+
+    def _sub_image(self, table, col, oid) -> dict | None:
+        if not (self._has_water_extra.get(table) or self._has_point_extra.get(table)):
+            return None
+        r = self._conn().execute(f"SELECT url, width, height, page, title, author, license, license_url FROM {table} "
+                                 f"WHERE {col}=?", (oid,)).fetchone()
+        if not r:
+            return None
+        return dict(zip(("url", "width", "height", "page", "title", "author", "license", "license_url"), r))
+
+    def _water_entry(self, wid, d, inside) -> dict:
+        e = self.describe_water(wid)
+        e["distance_m"] = d
+        e["inside"] = inside
+        return e
+
+    def _areas(self, lat, lon, kx, ky, wids) -> list[dict]:
+        """Zarys wód z ``waters`` w oknie 2 km (``w`` – indeks w ``waters``; ``h`` – dziura)."""
+        if not wids:
+            return []
+        lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
+        dlat = MAP_R / (ky * enc.SCALE)
+        dlon = MAP_R / (kx * enc.SCALE)
+        idx = {wid: i for i, wid in enumerate(wids)}
+        q = ",".join("?" * len(wids))
+        rows = self._conn().execute(
+            "SELECT p.water_id, p.geom FROM water_poly2_idx i JOIN water_poly2 p ON p.id = i.id "
+            f"WHERE i.max_lon >= ? AND i.min_lon <= ? AND i.max_lat >= ? AND i.min_lat <= ? AND p.water_id IN ({q})",
+            (lon - dlon, lon + dlon, lat - dlat, lat + dlat, *wids)).fetchall()
+        out = []
+        for wid, geom in rows:
+            for k, (xs, ys) in enumerate(enc.decode_polygon_int(geom)):
+                pts = [((x - lon0) * kx, (y - lat0) * ky) for x, y in zip(xs, ys)]
+                pts = _clip_ring(pts, -MAP_R, -MAP_R, MAP_R, MAP_R)
+                if len(pts) < 3:
+                    continue
+                keep = _dp([p[0] for p in pts] + [pts[0][0]], [p[1] for p in pts] + [pts[0][1]], AREA_SIMPLIFY_M)
+                keep = [i for i in keep if i < len(pts)]
+                if len(keep) < 3:
+                    continue
+                qlon = [lon0 + round(pts[i][0] / kx) for i in keep]
+                qlat = [lat0 + round(pts[i][1] / ky) for i in keep]
+                a = {"w": idx[wid], "p": enc.encode_polyline((qlon, qlat))}
+                if k:
+                    a["h"] = 1
+                out.append(a)
+        return out
+
+    def water(self, key: str) -> dict | None:
+        """Karta wody po kluczu (``Q…`` | ``wa…`` | ``ra…``) – ``GET /v1/waters/{key}``."""
+        if not self._has_water:
+            return None
+        r = self._conn().execute("SELECT id FROM water WHERE key=?", (key,)).fetchone()
+        if not r:
+            return None
+        d = self.describe_water(r[0])
+        d["attribution"] = self.attribution_for(_ids(d))
+        d["data_version"] = self.version
+        return d
+
+    def water_shape(self, key: str) -> dict | None:
+        """Pełny zarys wody (pierścienie kawałków jako encoded polyline) – do ``/v1/waters/{key}/shape``."""
+        if not self._has_water:
+            return None
+        con = self._conn()
+        r = con.execute("SELECT id FROM water WHERE key=?", (key,)).fetchone()
+        if not r:
+            return None
+        parts = []
+        for flags, geom in con.execute("SELECT flags, geom FROM water_poly2 WHERE water_id=? ORDER BY id", (r[0],)):
+            parts.append({"cut": bool(flags & 1),
+                          "rings": [enc.encode_polyline(ring) for ring in enc.decode_polygon_int(geom)]})
+        return {"key": key, "parts": parts, "data_version": self.version}
+
+    def _search_index(self, kind: str) -> list[tuple]:
+        with self._lock:
+            idx = self._search_cache.get(kind)
+        if idx is not None:
+            return idx
+        idx = []
+        if kind == "water":
+            sql = "SELECT id, name, alt_names, COALESCE(area_ha, 0) FROM water WHERE name IS NOT NULL AND key IS NOT NULL"
+        else:
+            sql = ("SELECT id, name, alt_names, (kind = 'waterfall') * 1000 + COALESCE(height_m, 0) FROM point "
+                   "WHERE name IS NOT NULL AND key IS NOT NULL")
+        for oid, name, alts, weight in self._conn().execute(sql):
+            for n in dict.fromkeys(slug(x) for x in [name] + (json.loads(alts) if alts else []) if x):
+                if n:
+                    idx.append((n, oid, float(weight or 0)))
+        with self._lock:
+            self._search_cache[kind] = idx
+        return idx
+
+    def _search(self, kind: str, q: str, limit: int) -> tuple[list[tuple], int]:
+        needle = slug(q or "")
+        if len(needle) < 2:
+            return [], 0
+        best: dict[int, tuple[int, float]] = {}
+        for name, oid, w in self._search_index(kind):
+            r = _rank(name, needle)
+            if r is not None and (oid not in best or r < best[oid][0]):
+                best[oid] = (r, w)
+        order = sorted(best.items(), key=lambda kv: (kv[1][0], -kv[1][1]))
+        return order[:limit], len(best)
+
+    def search_waters(self, q: str, limit: int = 20) -> dict:
+        """Nazwane wody (``/v1/waters?q=``): cała nazwa → początek → słowo → fragment, w grupie największe.
+        Homonimy rozróżnia rodzaj i „odpływ: X”."""
+        if not self._has_water:
+            return {"items": [], "total": 0, "data_version": self.version}
+        order, total = self._search("water", q, limit)
+        items = []
+        for wid, _ in order:
+            row = self._water_row(wid)
+            out = self._course_row(row["outflow_course_id"]) if row["outflow_course_id"] is not None else None
+            outflow = None
+            if out is not None:
+                name = out["name"]
+                if not name:
+                    chain_rows, _ = self.chain(out["id"], limit=30)
+                    trib = next((r for r in chain_rows if r["name"]), None)
+                    name = trib["name"] if trib else None
+                outflow = {"key": out["key"], "display_name": out["name"] or UNNAMED.get(out["kind"]),
+                           "named_downstream": name}
+            items.append({"key": row["key"], "name": row["name"], "kind": row["kind"],
+                          "kind_label": WATER_KINDS.get(row["kind"], row["kind"]), "area_ha": row["area_ha"],
+                          "alt_names": row["alt_names"], "outflow": outflow})
+        return {"items": items, "total": total, "attribution": self.attribution, "data_version": self.version}
+
+    # --- schemat 2: punkty (źródła i wodospady) -----------------------------------------------------
+    def _point_row(self, pid: int) -> dict | None:
+        r = self._conn().execute(f"SELECT {_POINT_COLS} FROM point WHERE id=?", (pid,)).fetchone()
+        if r is None:
+            return None
+        row = dict(zip([c.strip() for c in _POINT_COLS.split(",")], r))
+        row["alt_names"] = json.loads(row["alt_names"]) if row["alt_names"] else []
+        row["lon"] = row["lon"] / enc.SCALE
+        row["lat"] = row["lat"] / enc.SCALE
+        return row
+
+    def _point_course(self, row) -> dict | None:
+        if row["course_id"] is None:
+            return None
+        c = self._course_row(row["course_id"])
+        if c is None:
+            return None
+        b = self._brief(c)
+        if not c["name"]:
+            chain_rows, _ = self.chain(c["id"])
+            trib = next((r for r in chain_rows if r["name"]), None)
+            b["tributary_of"] = self._brief(trib) if trib else None
+        return b
+
+    def _point_brief(self, row, with_text: bool = False) -> dict:
+        d = {"key": row["key"], "kind": row["kind"], "kind_label": POINT_KINDS.get(row["kind"], row["kind"]),
+             "name": row["name"], "display_name": row["name"] or POINT_UNNAMED.get(row["kind"], "Punkt bez nazwy"),
+             "alt_names": row["alt_names"], "qid": row["qid"], "height_m": row["height_m"],
+             "height_source": row["height_source"], "role": row["role"], "main_source": bool(row["main_source"]),
+             "course": self._point_course(row), "lat": row["lat"], "lon": row["lon"],
+             "osm": {"type": row["osm_type"], "id": row["osm_id"]}}
+        if with_text:
+            d["summary"] = self._sub_summary("point_summary", "point_id", row["id"])
+            d["image"] = self._sub_image("point_image", "point_id", row["id"])
+        else:
+            d["summary"] = d["image"] = None
+        return d
+
+    def course_source(self, cid: int) -> dict | None:
+        """Źródło głównego początku cieku (wiersz „Początek” na karcie) albo None."""
+        r = self._conn().execute("SELECT id FROM point WHERE course_id=? AND main_source=1 LIMIT 1", (cid,)).fetchone()
+        if not r:
+            return None
+        row = self._point_row(r[0])
+        return {"key": row["key"], "display_name": row["name"] or POINT_UNNAMED["spring"], "kind": row["kind"],
+                "lat": row["lat"], "lon": row["lon"]}
+
+    def course_points(self, cid: int) -> tuple[list[dict], int]:
+        """Wodospady na cieku od źródła do ujścia (``course_m`` malejąco), maks. 20, i ich liczba."""
+        rows = self._conn().execute(
+            "SELECT key, name, kind, height_m, course_m FROM point WHERE course_id=? AND kind='waterfall' "
+            "AND role='on' ORDER BY course_m DESC", (cid,)).fetchall()
+        return ([{"key": k, "display_name": n or POINT_UNNAMED[kd], "kind": kd, "height_m": h, "course_m": cm}
+                 for k, n, kd, h, cm in rows[:COURSE_POINTS_MAX]], len(rows))
+
+    def _points_near(self, lat, lon, acc, R, kx, ky, cands, best) -> list[dict]:
+        r_m = max(R, POINTS_COURSE_R)
+        dlat = r_m / (ky * enc.SCALE)
+        dlon = r_m / (kx * enc.SCALE)
+        con = self._conn()
+        rows = con.execute("SELECT id FROM point_idx WHERE max_lon >= ? AND min_lon <= ? AND max_lat >= ? "
+                           "AND min_lat <= ?", (lon - dlon, lon + dlon, lat - dlat, lat + dlat)).fetchall()
+        if not rows:
+            return []
+        pts = []
+        for (pid,) in rows:
+            row = self._point_row(pid)
+            dx = (row["lon"] - lon) * enc.SCALE * kx
+            dy = (row["lat"] - lat) * enc.SCALE * ky
+            pts.append((math.hypot(dx, dy), row, dx, dy))
+        pts.sort(key=lambda t: t[0])
+        at_r = max(AT_POINT_M, acc or 0.0)
+        cand_ids = {cid for _, cid in cands}
+        main_cid = cands[0][1] if cands else None
+        chosen: list[tuple] = []
+        used = set()
+        if pts[0][0] <= at_r:
+            chosen.append((pts[0], True))
+            used.add(pts[0][1]["id"])
+        for t in pts:
+            if len(chosen) >= MAX_POINTS:
+                break
+            if t[1]["id"] not in used and main_cid is not None and t[1]["course_id"] == main_cid \
+                    and t[0] <= POINTS_COURSE_R:
+                chosen.append((t, False))
+                used.add(t[1]["id"])
+        for t in pts:
+            if len(chosen) >= MAX_POINTS:
+                break
+            if t[1]["id"] not in used and t[0] <= R:
+                chosen.append((t, False))
+                used.add(t[1]["id"])
+        out = []
+        for (d, row, dx, dy), at in chosen:
+            e = self._point_brief(row, with_text=at)
+            e["distance_m"] = round(d, 1)
+            e["at"] = at
+            e["along"] = None
+            if not at:
+                bearing = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
+                e["bearing_deg"] = round(bearing)
+                e["direction"] = COMPASS[int((bearing + 22.5) // 45) % 8]
+                if row["course_id"] == main_cid and main_cid in best and row["frag_id"]:
+                    e["along"] = self._along(main_cid, best[main_cid][5], (lat, lon), row, kx, ky)
+            if row["course_id"] is not None and row["course_id"] not in cand_ids:
+                chain_rows, sea = self.chain(row["course_id"])
+                e["chain"] = [self._brief(r) for r in chain_rows]
+                e["sea"] = SEAS[sea][0] if sea is not None else None
+                e["chain_complete"] = sea is not None
+            out.append(e)
+        return out
+
+    def _along(self, cid, user_fid, user_ll, row, kx, ky) -> dict | None:
+        """W górę / w dół wzdłuż cieku: fragmenty tego cieku w oknie 3 km łączone po wspólnych końcach
+        (kierunek rysunku OSM = z biegiem wody). Bez połączenia albo przy ``mouth_source=reversed`` – None."""
+        crow = self._course_row(cid)
+        if crow is None or crow["mouth_source"] == "reversed":
+            return None
+        lat, lon = user_ll
+        r_m = POINTS_COURSE_R + 500.0
+        dlat = r_m / (ky * enc.SCALE)
+        dlon = r_m / (kx * enc.SCALE)
+        lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
+        frs = self._conn().execute(
+            "SELECT f.id, f.geom FROM frag_idx i JOIN frag f ON f.id = i.id WHERE i.max_lon >= ? AND i.min_lon <= ? "
+            "AND i.max_lat >= ? AND i.min_lat <= ? AND f.course_id = ?",
+            (lon - dlon, lon + dlon, lat - dlat, lat + dlat, cid)).fetchall()
+        geo: dict[int, tuple] = {}
+        starts: dict[tuple, list[int]] = {}
+        for fid, geom in frs:
+            lons, lats = enc.decode_line_int(geom)
+            xs = [(v - lon0) * kx for v in lons]
+            ys = [(v - lat0) * ky for v in lats]
+            cum = [0.0]
+            for i in range(1, len(xs)):
+                cum.append(cum[-1] + math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]))
+            geo[fid] = (xs, ys, cum, (lons[0], lats[0]), (lons[-1], lats[-1]))
+            starts.setdefault((lons[0], lats[0]), []).append(fid)
+        if user_fid not in geo or row["frag_id"] not in geo:
+            return None
+
+        def offset(fid, px, py):
+            xs, ys, cum, _, _ = geo[fid]
+            best_d, best_o = math.inf, 0.0
+            for i in range(1, len(xs)):
+                ax, ay, bx, by = xs[i - 1] - px, ys[i - 1] - py, xs[i] - px, ys[i] - py
+                dx, dy = bx - ax, by - ay
+                L = dx * dx + dy * dy
+                t = 0.0 if L == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L))
+                qx, qy = ax + t * dx, ay + t * dy
+                d = qx * qx + qy * qy
+                if d < best_d:
+                    best_d, best_o = d, cum[i - 1] + t * math.sqrt(L)
+            return best_o
+        u_off = offset(user_fid, 0.0, 0.0)
+        ppx = (row["lon"] * enc.SCALE - lon0) * kx
+        ppy = (row["lat"] * enc.SCALE - lat0) * ky
+        p_off = offset(row["frag_id"], ppx, ppy)
+
+        def walk(a, a_off, b, b_off):
+            if a == b:
+                return b_off - a_off if b_off >= a_off else None
+            acc0 = geo[a][2][-1] - a_off
+            stack = [(geo[a][4], acc0)]
+            seen = {a}
+            while stack:
+                node, acc = stack.pop()
+                if acc > r_m:
+                    continue
+                for g in starts.get(node, []):
+                    if g in seen:
+                        continue
+                    seen.add(g)
+                    if g == b:
+                        return acc + b_off
+                    stack.append((geo[g][4], acc + geo[g][2][-1]))
+            return None
+        d = walk(user_fid, u_off, row["frag_id"], p_off)
+        if d is not None:
+            return {"direction": "downstream", "distance_m": round(d)}
+        d = walk(row["frag_id"], p_off, user_fid, u_off)
+        if d is not None:
+            return {"direction": "upstream", "distance_m": round(d)}
+        return None
+
+    def point(self, key: str) -> dict | None:
+        """Karta punktu po kluczu (``Q…`` | ``n…`` | ``wp…``) – ``GET /v1/points/{key}``."""
+        if not self._has_point:
+            return None
+        r = self._conn().execute("SELECT id FROM point WHERE key=?", (key,)).fetchone()
+        if not r:
+            return None
+        row = self._point_row(r[0])
+        d = self._point_brief(row, with_text=True)
+        if row["course_id"] is not None:
+            chain_rows, sea = self.chain(row["course_id"])
+            d["chain"] = [self._brief(x) for x in chain_rows]
+            d["sea"] = SEAS[sea][0] if sea is not None else None
+            d["chain_complete"] = sea is not None
+        d["attribution"] = self.attribution_for(_ids(d))
+        d["data_version"] = self.version
+        return d
+
+    def search_points(self, q: str, limit: int = 20) -> dict:
+        """Nazwane źródła i wodospady (``/v1/points?q=``); dopasowanie jak dla cieków, także po ``alt_names``;
+        homonimy rozróżnia „na cieku X”."""
+        if not self._has_point:
+            return {"items": [], "total": 0, "data_version": self.version}
+        order, total = self._search("point", q, limit)
+        items = []
+        for pid, _ in order:
+            row = self._point_row(pid)
+            c = self._point_course(row)
+            items.append({"key": row["key"], "name": row["name"], "kind": row["kind"],
+                          "kind_label": POINT_KINDS.get(row["kind"]), "height_m": row["height_m"],
+                          "alt_names": row["alt_names"], "course": c,
+                          "falls_first": any(f in slug(q) for f in FALL_QUERY)})
+        return {"items": items, "total": total, "attribution": self.attribution, "data_version": self.version}
 
     def _nearest_named(self, best) -> dict | None:
         bd, bc = math.inf, None
