@@ -136,3 +136,64 @@ def test_bdot_names_rule():
                    box(400, 0, 440, 100)], dtype=object)           # 40 % – za mało
     got = bdot_names(osm, bd, ["Staw A", "Staw B", "Staw C", "Staw D"], ["1", "2", "3", "4"])
     assert got == {0: ("Staw A", "1")}
+
+
+# --- etap 1b: część morska ---------------------------------------------------------------------------
+def test_sea_open_water(synthetic_db):
+    r = q(synthetic_db, 5600, 1500)
+    w = r["waters"][0]
+    assert w["display_name"] == "Morze Bałtyckie" and w["kind"] == "sea" and w["marine"] and w["inside"]
+    assert w["key"] == "Q545" and w["parents"] == [] and w["sea"] == "baltic"
+    assert w["shore_distance_m"] == pytest.approx(600, abs=10)
+    assert r["primary"] == "water" and r["mode"] == "none"
+    assert sum(1 for x in r["waters"] if x.get("marine")) == 1
+
+
+def test_bay_parents_and_mouths(synthetic_db):
+    r = q(synthetic_db, 5600, 0)
+    w = r["waters"][0]
+    assert w["display_name"] == "Zatoka Testowa" and w["kind"] == "bay" and w["kind_label"] == "zatoka"
+    assert [p["display_name"] for p in w["parents"]] == ["Morze Bałtyckie"]
+    assert [m["display_name"] for m in w["mouths"]] == ["Wielka"]
+    assert w["mouths"][0]["distance_m"] == pytest.approx(800, abs=10)
+
+
+def test_bay_division_part_label(synthetic_db):
+    r = q(synthetic_db, 5200, 0)
+    w = r["waters"][0]
+    assert w["display_name"] == "Zatoka Testowa" and w["part_label"] == "część wewnętrzna"
+    assert w["key"] == "Q99999901" and w["part_key"].startswith("wa")
+    assert [p["display_name"] for p in w["parents"]] == ["Morze Bałtyckie"]
+
+
+def test_beach_within_300m(synthetic_db):
+    r = q(synthetic_db, 4900, 1500)
+    w = r["waters"][0]
+    assert w["display_name"] == "Morze Bałtyckie" and not w["inside"] and w["distance_m"] == pytest.approx(100, abs=5)
+    assert w["shore_distance_m"] is None and r["primary"] == "water"
+    r = q(synthetic_db, 4600, 1500)            # 400 m od wody – bez akwenu morskiego
+    assert not any(x.get("marine") for x in r["waters"])
+    r = q(synthetic_db, 4600, 1500, acc=250)   # słaby GPS: max(300 m, R = 500 m)
+    assert any(x.get("marine") for x in r["waters"]) and r["primary"] is None
+
+
+def test_course_mouth_water(synthetic_db):
+    r = q(synthetic_db, 1010, 2500)
+    c = r["candidates"][0]
+    assert c["name"] == "Mała"
+    assert c["mouth_water"]["display_name"] == "Zatoka Testowa" and c["mouth_water"]["course_name"] == "Wielka"
+    assert c["chain"][-1]["name"] == "Wielka" and c["sea"] == "baltic"
+
+
+def test_marine_search_and_card(synthetic_db):
+    s = synthetic_db.search_waters("bałtyk")
+    assert s["items"][0]["name"] == "Morze Bałtyckie"
+    assert synthetic_db.search_waters("zatoka jeziorna")["items"] == []   # zatoka jeziora nie jest morska
+    card = synthetic_db.water("Q99999901")
+    assert card["marine"] and "distance_m" not in card and [m["display_name"] for m in card["mouths"]] == ["Wielka"]
+    inner = synthetic_db.water(s["items"][0]["key"])
+    assert inner["kind"] == "sea"
+
+
+def test_outside_beyond_territorial_sea(synthetic_db):
+    assert q(synthetic_db, 7000, 0)["mode"] == "outside"

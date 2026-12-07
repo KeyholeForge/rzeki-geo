@@ -15,6 +15,11 @@ Schemat 2: jezioro to „Zalew Testowy” (water=reservoir) z zaporą przy wyjś
 40 × 40 m (0,16 ha – w bazie) i oczko 20 × 20 m (0,04 ha – poniżej progu D1-B) koło (-4500, 4500);
 źródło „Źródło Małej” w pierwszym węźle Małej (10), wodospad „Wodospad Testowy” (5 m) w węźle 2 Wielkiej,
 źródło-kapliczka (amenity) przy początku rowu (-1000, 2000) – odsiew.
+
+Etap 1b (morze): linia brzegu x = 5000 przecina granicę (ląd po lewej stronie linii OSM, czyli na zachodzie);
+„Zatoka Testowa” (natural=bay) x 4900–5800, y ±800 (na lądzie przycinana do x = 5000) z podziałem „Zatoka
+Testowa Wewnętrzna” x 5000–5400, y ±400; „Zatoka Jeziorna” – zatoka jeziora Zalew Testowy (nie morska).
+Wielka kończy się 200 m od brzegu – ujście do Zatoki Testowej (część wewnętrzna).
 """
 from __future__ import annotations
 
@@ -55,7 +60,7 @@ def world() -> dict:
                             for a in np.linspace(0, 2 * math.pi, 64, endpoint=False)])
     river = shapely.Polygon([ll(2500, -50), ll(3600, -50), ll(3600, 50), ll(2500, 50)])
     boundary = shapely.Polygon([ll(-6000, -6000), ll(6000, -6000), ll(6000, 6000), ll(-6000, 6000)])
-    coast = [np.array([ll(5000, -2000), ll(5000, 2000)])]
+    coast = [np.array([ll(5000, -7000), ll(5000, 7000)])]
     pond = shapely.Polygon([ll(-4500, 4500), ll(-4460, 4500), ll(-4460, 4540), ll(-4500, 4540)])
     puddle = shapely.Polygon([ll(-4300, 4500), ll(-4280, 4500), ll(-4280, 4520), ll(-4300, 4520)])
     areas = [
@@ -77,5 +82,17 @@ def world() -> dict:
         {"type": "n", "id": 21, "tags": {"natural": "spring", "name": "Kapliczka", "amenity": "place_of_worship"},
          "lon": ll(-1000, 2000)[0], "lat": ll(-1000, 2000)[1], "nodes": [21]},
     ]
+    bay = shapely.Polygon([ll(4900, -800), ll(5800, -800), ll(5800, 800), ll(4900, 800)])
+    inner = shapely.Polygon([ll(5000, -400), ll(5400, -400), ll(5400, 400), ll(5000, 400)])
+    lake_bay = shapely.Polygon([ll(-3100, -1100), ll(-2950, -1100), ll(-2950, -950), ll(-3100, -950)])
+    bays = [
+        {"id": 700, "from_way": True, "tags": {"natural": "bay", "name": "Zatoka Testowa", "wikidata": "Q99999901"},
+         "wkb": shapely.to_wkb(bay)},
+        {"id": 701, "from_way": True, "tags": {"natural": "bay", "name": "Zatoka Testowa Wewnętrzna"},
+         "wkb": shapely.to_wkb(inner)},
+        {"id": 702, "from_way": True, "tags": {"natural": "bay", "name": "Zatoka Jeziorna"},
+         "wkb": shapely.to_wkb(lake_bay)},
+    ]
     return {"ways": ways, "relations": [], "areas": areas, "coast": coast, "dams": dams, "points": points,
+            "bays": bays,
             "boundary": shapely.to_wkb(boundary), "osm_timestamp": "2026-12-01T00:00:00Z"}

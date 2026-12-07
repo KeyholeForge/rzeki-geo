@@ -31,6 +31,17 @@ Schemat 2 (baza z tabelami ``water*`` i ``point`` – sprawdzane osobno, baza sc
   kandydaci i karta cieku dostają ``source`` (źródło głównego początku) i ``points`` (wodospady na cieku);
 * ``water(key)``, ``point(key)``, ``search_waters(q)``, ``search_points(q)`` – karty i wyszukiwarka bez pozycji.
 
+Etap 1b – część morska (projekt jezior § 4.6, § 5.2, D8–D11; baza z ``water.marine`` i tabelami ``water_mouth``,
+``coast``): akwen morski (zatoka, zalew, „Morze Bałtyckie”) jest w ``waters`` jak inne wody – na wodzie ``inside``
+i ``shore_distance_m`` (do linii brzegu), na lądzie do ``max(300 m, R)`` od wody (D8) z ``distance_m``. W odpowiedzi
+jest najwyżej jeden akwen morski: najmniejszy zawierający punkt, a na lądzie ten, w którym leży najbliższa woda
+(remis do 50 m – mniejszy). Podział z tą samą nazwą bazową (Zatoka Pucka Wewnętrzna) występuje jako całość
+(„Zatoka Pucka”) z ``part_label``. Pola: ``marine``, ``parents`` (łańcuch akwenów bez Oceanu), ``mouths`` (nazwane
+cieki uchodzące ≤ 2 km), ``stations`` (najbliższe 2 do 30 km z akwenu, jego przodków i potomków), ``warnings``
+(uzupełnia serwer). Pierwszeństwo (§ 4.6 b): poligon rzeki → ciek, chyba że punkt leży w nazwanej zatoce lub
+zalewie, a poligon jest bezimienny (Zalew Kamieński przykryty poligonem Dziwny). Karta cieku dostaje
+``mouth_water`` (D11), gdy łańcuch kończy się w zalewie lub zatoce. Za morzem terytorialnym ``outside`` (D10 = A).
+
 Odpowiedź – patrz ``GeoDB.nearby``. Linie mapki w formacie „encoded polyline” (precyzja 5, ``encoding``).
 """
 from __future__ import annotations
@@ -75,6 +86,15 @@ AREA_SIMPLIFY_M = 10.0
 MAX_INFLOWS = 10
 COURSE_POINTS_MAX = 20
 GRID_Q = 2000            # siatka cięcia water_poly2: 0,02° = 2000 × 1e-5°
+F_CUT, F_MARINE = 1, 2   # water_poly2.flags
+MARINE_LAND_M = 300.0    # D8: karta akwenu morskiego na lądzie do 300 m od wody (przy słabym GPS max(300 m, R))
+MARINE_TIE_M = 50.0
+MOUTHS_R = 2000.0
+MAX_MOUTHS = 3
+MARINE_STATIONS_R = 30000.0
+MAX_MARINE_STATIONS = 2
+SHORE_STEPS = (2000.0, 8000.0, 32000.0, 64000.0)
+MOUTH_WATER_KINDS = ("bay", "lagoon")
 WATER_KINDS = {"lake": "jezioro", "pond": "staw", "fishpond": "staw rybny", "reservoir": "zbiornik",
                "dam_reservoir": "zbiornik zaporowy", "basin": "zbiornik retencyjny", "lagoon": "zalew",
                "oxbow": "starorzecze", "moat": "fosa", "quarry": "zalane wyrobisko", "water": "zbiornik wodny",
@@ -88,7 +108,7 @@ POINT_KINDS = {"spring": "źródło", "waterfall": "wodospad"}
 POINT_UNNAMED = {"spring": "Źródło bez nazwy", "waterfall": "Wodospad bez nazwy"}
 FALL_QUERY = ("wodosp", "siklaw", "kaskad", "wodogrzm")
 _WATER_COLS = ("id, key, name, alt_names, kind, area_ha, area_source, qid, plwiki_title, name_source, "
-               "outflow_course_id, osm_type, osm_id, year, marine")
+               "outflow_course_id, osm_type, osm_id, year, marine, parent_id, part_label, area_pl_ha")
 _POINT_COLS = ("id, key, kind, name, alt_names, qid, plwiki_title, height_m, height_source, course_id, role, "
                "main_source, course_m, link_m, frag_id, lon, lat, osm_type, osm_id")
 
@@ -335,6 +355,13 @@ class GeoDB:
         # schemat 2: każda grupa tabel sprawdzana osobno (baza bez wód albo bez punktów działa jak dotąd)
         self._has_water = {"water", "water_poly2", "water_poly2_idx", "water_course"} <= tables
         self._has_water_extra = {t: t in tables for t in ("water_station", "water_dam", "water_summary", "water_image")}
+        # etap 1b: część morska
+        self._has_marine = self._has_water and "water_mouth" in tables and con.execute(
+            "SELECT 1 FROM water WHERE marine=1 LIMIT 1").fetchone() is not None
+        self._has_coast = {"coast", "coast_idx"} <= tables
+        self._station_ll = self._has_water_extra["water_station"] and "lon" in {
+            r[1] for r in con.execute("PRAGMA table_info(water_station)")}
+        self._marine_tree = None
         self._has_point = {"point", "point_idx"} <= tables
         self._has_point_extra = {t: t in tables for t in ("point_summary", "point_image")}
         self._has_point_node = "point_node" in tables
@@ -459,6 +486,10 @@ class GeoDB:
             "summary": self.summary(cid),
             "image": self.image(cid),
         })
+        if self._has_marine:
+            mw = self.mouth_water(row, chain_rows)
+            if mw:
+                d["mouth_water"] = mw
         if self._has_point:
             d["source"] = self.course_source(cid)
             pts, total = self.course_points(cid)
@@ -607,10 +638,11 @@ class GeoDB:
         # --- schemat 2: wody stojące i punkty ---
         if self._has_water:
             found = self._waters_near(lat, lon, R, kx, ky)
-            base["waters"] = [self._water_entry(wid, d, inside) for d, inside, wid in found]
+            base["waters"] = [self._water_entry(wid, d, inside, (lat, lon, kx, ky) if marine else None)
+                              for d, inside, wid, marine in found]
             base["primary"] = self._primary(found, cands, dist, acc, mode)
             if with_map and base["map"] is not None:
-                base["map"]["areas"] = self._areas(lat, lon, kx, ky, [wid for _, _, wid in found])
+                base["map"]["areas"] = self._areas(lat, lon, kx, ky, [wid for _, _, wid, _ in found])
         if self._has_point:
             base["points"] = self._points_near(lat, lon, acc, R, kx, ky, cands, best)
             for c in base["candidates"]:
@@ -626,16 +658,21 @@ class GeoDB:
 
     # --- schemat 2: wody stojące ------------------------------------------------------------------
     def _waters_near(self, lat, lon, r_m, kx, ky) -> list[tuple]:
-        """[(odległość do brzegu, w_poligonie, water_id)] dla wód ≤ ``r_m``, rosnąco, maks. ``MAX_WATERS``."""
-        dlat = r_m / (ky * enc.SCALE)
-        dlon = r_m / (kx * enc.SCALE)
+        """[(odległość do brzegu, w_poligonie, water_id, morski)] dla wód ≤ ``r_m`` (akweny morskie ≤ max(300 m,
+        ``r_m``) – D8), rosnąco, maks. ``MAX_WATERS``; najwyżej jeden akwen morski."""
+        r_q = max(r_m, MARINE_LAND_M) if self._has_marine else r_m
+        dlat = r_q / (ky * enc.SCALE)
+        dlon = r_q / (kx * enc.SCALE)
         lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
         rows = self._conn().execute(
             "SELECT p.water_id, p.flags, p.geom FROM water_poly2_idx i JOIN water_poly2 p ON p.id = i.id "
             "WHERE i.max_lon >= ? AND i.min_lon <= ? AND i.max_lat >= ? AND i.min_lat <= ?",
             (lon - dlon, lon + dlon, lat - dlat, lat + dlat)).fetchall()
         res: dict[int, list] = {}
+        marine: set[int] = set()
         for wid, flags, geom in rows:
+            if flags & F_MARINE:
+                marine.add(wid)
             rings = enc.decode_polygon_int(geom)
             loc = [([(v - lon0) * kx for v in xs], [(v - lat0) * ky for v in ys], xs, ys) for xs, ys in rings]
             inside = _ring_contains(loc[0][0], loc[0][1]) and not any(_ring_contains(h[0], h[1]) for h in loc[1:])
@@ -655,22 +692,196 @@ class GeoDB:
                 r[1] = True
             r[0] = min(r[0], d2)
         out = []
+        sea = []
         for wid, (d2, inside) in res.items():
             d = 0.0 if inside else math.sqrt(d2)
-            if d <= r_m:
-                out.append((round(d, 1), inside, wid))
-        out.sort()
+            if wid in marine:
+                if d <= r_q:
+                    sea.append((round(d, 1), inside, wid, True))
+            elif d <= r_m:
+                out.append((round(d, 1), inside, wid, False))
+        if sea:
+            out.append(self._pick_marine(sea))
+        # w środku: najpierw jezioro lub zalew natural=water, potem akwen morski (§ 4.6 b 2)
+        out.sort(key=lambda t: (t[0], t[3], t[2]))
         return out[:MAX_WATERS]
 
+    # --- etap 1b: część morska ---------------------------------------------------------------------
+    def _marine(self) -> dict:
+        """Akweny morskie: id → {parent, kind, name, key, part_label, area} (wczytane raz)."""
+        if self._marine_tree is None:
+            t = {}
+            for wid, parent, kind, name, key, part, a_pl, a in self._conn().execute(
+                    "SELECT id, parent_id, kind, name, key, part_label, area_pl_ha, area_ha FROM water WHERE marine=1"):
+                t[wid] = {"parent": parent, "kind": kind, "name": name, "key": key, "part_label": part,
+                          "area": a_pl if a_pl is not None else (a or 0)}
+            with self._lock:
+                self._marine_tree = t
+        return self._marine_tree
+
+    def _pick_marine(self, sea: list[tuple]) -> tuple:
+        """Jeden akwen morski: najmniejszy zawierający punkt; na lądzie – najbliższy (remis do 50 m – mniejszy)."""
+        tree = self._marine()
+        inside = [t for t in sea if t[1]]
+        if inside:
+            return min(inside, key=lambda t: tree.get(t[2], {}).get("area", 0))
+        dmin = min(t[0] for t in sea)
+        near = [t for t in sea if t[0] <= dmin + MARINE_TIE_M]
+        return min(near, key=lambda t: tree.get(t[2], {}).get("area", 0))
+
+    def _whole(self, wid: int) -> int:
+        """Podział z tą samą nazwą bazową (``part_label``) → całość (rodzic)."""
+        m = self._marine().get(wid)
+        if m and m["part_label"] and m["parent"] is not None:
+            return m["parent"]
+        return wid
+
+    def parents(self, wid: int) -> list[dict]:
+        """Łańcuch akwenów w górę (D9), bez Oceanu; podział występuje jako całość z ``part_label``."""
+        tree = self._marine()
+        out = []
+        cur = self._whole(wid)
+        p = tree.get(cur, {}).get("parent")
+        seen = {cur}
+        while p is not None and p not in seen:
+            seen.add(p)
+            m = tree.get(p)
+            if m is None:
+                break
+            w = self._whole(p)
+            mw = tree.get(w, m)
+            e = {"key": mw["key"], "display_name": mw["name"], "kind": mw["kind"],
+                 "kind_label": WATER_KINDS.get(mw["kind"], mw["kind"])}
+            if w != p:
+                e["part_label"] = m["part_label"]
+                seen.add(w)
+            out.append(e)
+            p = tree.get(w, {}).get("parent")
+        return out
+
+    def _descendants(self, wid: int) -> set[int]:
+        """Akwen i wszystkie akweny w nim (po ``parent_id``)."""
+        tree = self._marine()
+        down = set()
+        for x in tree:
+            q, path = x, set()
+            while q is not None and q not in path:
+                path.add(q)
+                if q == wid:
+                    down.add(x)
+                    break
+                q = tree.get(q, {}).get("parent")
+        return down | {wid}
+
+    def _family(self, wid: int) -> set[int]:
+        """Akwen, jego przodkowie i potomkowie (stacje IMGW karty morskiej, § 2.8.5)."""
+        tree = self._marine()
+        up = set()
+        p = wid
+        while p is not None and p not in up:
+            up.add(p)
+            p = tree.get(p, {}).get("parent")
+        return up | self._descendants(wid)
+
+    def _marine_stations(self, wid: int, pos=None) -> list[dict]:
+        fam = self._family(wid)
+        q = ",".join("?" * len(fam))
+        rows = self._conn().execute(
+            f"SELECT s.station_id, s.distance_m, s.lon, s.lat, w.key FROM water_station s JOIN water w "
+            f"ON w.id = s.water_id WHERE s.water_id IN ({q})", tuple(fam)).fetchall()
+        out = []
+        for sid, dm, slon, slat, key in rows:
+            if pos is not None and slon is not None:
+                lat, lon, kx, ky = pos
+                d = math.hypot((slon - lon) * enc.SCALE * kx, (slat - lat) * enc.SCALE * ky)
+                if d > MARINE_STATIONS_R:
+                    continue
+            else:
+                d = dm
+            out.append({"station_id": sid, "distance_m": round(d, 1), "water_key": key})
+        out.sort(key=lambda s: s["distance_m"])
+        return out[:MAX_MARINE_STATIONS] if pos is not None else out
+
+    def shore_distance(self, lat: float, lon: float, kx: float, ky: float) -> float | None:
+        """Odległość do linii brzegu morza (tabela ``coast``), szukana w rosnących oknach."""
+        if not self._has_coast:
+            return None
+        con = self._conn()
+        lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
+        for r_m in SHORE_STEPS:
+            dlat = r_m / (ky * enc.SCALE)
+            dlon = r_m / (kx * enc.SCALE)
+            best = math.inf
+            for (geom,) in con.execute(
+                    "SELECT c.geom FROM coast_idx i JOIN coast c ON c.id = i.id WHERE i.max_lon >= ? AND "
+                    "i.min_lon <= ? AND i.max_lat >= ? AND i.min_lat <= ?",
+                    (lon - dlon, lon + dlon, lat - dlat, lat + dlat)):
+                lons, lats = enc.decode_line_int(geom)
+                d2, _, _ = _seg_dist2([(v - lon0) * kx for v in lons], [(v - lat0) * ky for v in lats])
+                best = min(best, d2)
+            if best <= r_m * r_m:
+                return round(math.sqrt(best), 1)
+        return None
+
+    def mouths_near(self, lat: float, lon: float, kx: float, ky: float) -> list[dict]:
+        """Nazwane cieki, których koniec (ujście do morza) leży ≤ 2 km od punktu – „Uchodzą tu”."""
+        dlat = MOUTHS_R / (ky * enc.SCALE)
+        dlon = MOUTHS_R / (kx * enc.SCALE)
+        out = []
+        for cid, mlon, mlat in self._conn().execute(
+                "SELECT course_id, lon, lat FROM water_mouth WHERE lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?",
+                (lon - dlon, lon + dlon, lat - dlat, lat + dlat)):
+            d = math.hypot((mlon - lon) * enc.SCALE * kx, (mlat - lat) * enc.SCALE * ky)
+            row = self._course_row(cid)
+            if d <= MOUTHS_R and row and row["name"]:
+                out.append({**self._brief(row), "distance_m": round(d, 1)})
+        out.sort(key=lambda m: m["distance_m"])
+        # ten sam ciek kilka razy (odnogi) – raz
+        seen, uniq = set(), []
+        for m in out:
+            if m["display_name"] not in seen:
+                seen.add(m["display_name"])
+                uniq.append(m)
+        return uniq[:MAX_MOUTHS]
+
+    def mouth_water(self, row: dict, chain_rows: list[dict]) -> dict | None:
+        """D11: akwen (zalew lub zatoka), do którego uchodzi ostatnie ogniwo łańcucha („Pasłęka → Zalew Wiślany
+        → Morze Bałtyckie”); zalew wygrywa z zatoką w nim (Gowienica → Zatoka Stepnicka → Zalew Szczeciński)."""
+        con = self._conn()
+        tree = self._marine()
+        for r in [row] + list(chain_rows):
+            m = con.execute("SELECT water_id FROM water_mouth WHERE course_id=?", (r["id"],)).fetchone()
+            if not m:
+                continue
+            wid = m[0]
+            if tree.get(wid, {}).get("kind") not in MOUTH_WATER_KINDS:
+                return None
+            p, pick = wid, None
+            while p is not None and tree.get(p, {}).get("kind") != "sea":
+                if tree[p]["kind"] == "lagoon":
+                    pick = p
+                    break
+                p = tree[p]["parent"]
+            w = self._whole(pick if pick is not None else wid)
+            mw = tree[w]
+            return {"key": mw["key"], "display_name": mw["name"], "kind": mw["kind"],
+                    "kind_label": WATER_KINDS.get(mw["kind"], mw["kind"]), "course_key": r["key"],
+                    "course_name": r["name"]}
+        return None
+
     def _primary(self, found, cands, dist, acc, mode) -> str | None:
-        """Podpowiedź serwera (projekt jezior § 4.2)."""
+        """Podpowiedź serwera (projekt jezior § 4.2, wybrzeże § 4.6 b)."""
         if acc is not None and acc > WEAK_ACCURACY_M:
             return None
         if not found:
             return "course" if mode == "card" else None
-        d_w, inside, _ = found[0]
-        in_river = any(dist[cid][2] for _, cid in cands)
+        d_w, inside, wid, marine = found[0]
+        in_river = [cid for _, cid in cands if dist[cid][2]]
         if inside:
+            if in_river and marine and self._marine().get(wid, {}).get("kind") != "sea":
+                # nazwana zatoka lub zalew wygrywa z bezimiennym poligonem rzeki (Zalew Kamieński / Dziwna)
+                named = self._named_polys(wid)
+                return "course" if any(c in named for c in in_river) else "water"
             return "course" if in_river else "water"
         if not cands:
             return "water"
@@ -691,8 +902,10 @@ class GeoDB:
         row["alt_names"] = json.loads(row["alt_names"]) if row["alt_names"] else []
         return row
 
-    def describe_water(self, wid: int) -> dict | None:
-        """Opis wody bez pozycji: nazwa, rodzaj, powierzchnia, cieki, łańcuch odpływu, stacje, zapora, wstęp."""
+    def describe_water(self, wid: int, pos=None) -> dict | None:
+        """Opis wody bez pozycji: nazwa, rodzaj, powierzchnia, cieki, łańcuch odpływu, stacje, zapora, wstęp.
+        Akwen morski: także ``parents``, ``part_label``, ``area_pl_ha``, ``mouths`` (bez pozycji – cieki uchodzące
+        do akwenu), ``stations`` (z ``pos``: najbliższe 2 do 30 km od punktu), ``warnings`` (uzupełnia serwer)."""
         row = self._water_row(wid)
         if row is None:
             return None
@@ -736,12 +949,43 @@ class GeoDB:
             d["stations"] = [{"station_id": s, "distance_m": dm} for s, dm in con.execute(
                 "SELECT station_id, distance_m FROM water_station WHERE water_id=? ORDER BY distance_m", (wid,))]
         d["river_key"] = None   # uzupełnia serwer (akwen IMGW → river_key)
+        if row["marine"] and self._has_marine:
+            self._marine_fields(d, row, roles, pos)
         d["summary"] = self._sub_summary("water_summary", "water_id", wid)
         d["image"] = self._sub_image("water_image", "water_id", wid)
         dam = self._dam(wid) if self._has_water_extra["water_dam"] else None
         if dam:
             d["dam"] = dam
         return d
+
+    def _marine_fields(self, d: dict, row: dict, roles: dict, pos) -> None:
+        wid = row["id"]
+        tree = self._marine()
+        d["marine"] = True
+        if row["part_label"] and row["parent_id"] in tree:
+            d["display_name"] = tree[row["parent_id"]]["name"]
+        d["part_label"] = row["part_label"]
+        d["area_pl_ha"] = None if row["area_pl_ha"] is None else round(row["area_pl_ha"])
+        d["parents"] = self.parents(wid)
+        if not d.get("outflow"):
+            d.update({"chain": [], "sea": SEAS[-1][0], "sea_name": SEAS[-1][1], "chain_complete": True})
+        if self._station_ll:
+            d["stations"] = self._marine_stations(wid, pos)
+        # połączenia zalewu z morzem: cieki wypływające lub przepływające, które uchodzą do innego akwenu morskiego
+        con = self._conn()
+        conn = []
+        for r in roles.get("out", []) + roles.get("through", []):
+            m = con.execute("SELECT water_id FROM water_mouth WHERE course_id=?", (r["id"],)).fetchone()
+            if m and m[0] != wid and r["name"] and all(c["id"] != r["id"] for c in conn):
+                conn.append(self._brief(r))
+        d["connections"] = conn
+        if pos is None:   # karta bez pozycji: cieki uchodzące do akwenu (największe)
+            sub = self._descendants(wid)
+            rows = [self._course_row(c) for (c,) in con.execute(
+                f"SELECT course_id FROM water_mouth WHERE water_id IN ({','.join('?' * len(sub))})", tuple(sub))]
+            rows = sorted((r for r in rows if r and r["name"]), key=lambda r: -(r["length_km"] or 0))
+            d["mouths"] = [self._brief(r) for r in rows[:10]]
+        d["warnings"] = []   # uzupełnia serwer (ostrzeżenia hydrologiczne IMGW, D12)
 
     def _dam(self, wid: int) -> dict | None:
         r = self._conn().execute("SELECT name, qid, osm_type, osm_id, river_course_id, year, year_src, height_m, "
@@ -782,8 +1026,23 @@ class GeoDB:
             return None
         return dict(zip(("url", "width", "height", "page", "title", "author", "license", "license_url"), r))
 
-    def _water_entry(self, wid, d, inside) -> dict:
-        e = self.describe_water(wid)
+    def _named_polys(self, wid: int) -> set[int]:
+        """Cieki z nazwanym poligonem rzeki w akwenie (rola ``named_poly`` w ``water_course``)."""
+        return {c for (c,) in self._conn().execute(
+            "SELECT course_id FROM water_course WHERE water_id=? AND role='named_poly'", (wid,))}
+
+    def _water_entry(self, wid, d, inside, pos=None) -> dict:
+        if pos is None:
+            e = self.describe_water(wid)
+        else:
+            whole = self._whole(wid)
+            e = self.describe_water(whole, pos=pos)
+            if whole != wid:
+                e["part_label"] = self._marine()[wid]["part_label"]
+                e["part_key"] = self._marine()[wid]["key"]
+            lat, lon, kx, ky = pos
+            e["shore_distance_m"] = self.shore_distance(lat, lon, kx, ky) if inside else None
+            e["mouths"] = self.mouths_near(lat, lon, kx, ky)
         e["distance_m"] = d
         e["inside"] = inside
         return e
@@ -853,19 +1112,22 @@ class GeoDB:
             return idx
         idx = []
         if kind == "water":
-            sql = "SELECT id, name, alt_names, COALESCE(area_ha, 0) FROM water WHERE name IS NOT NULL AND key IS NOT NULL"
-        else:
-            sql = ("SELECT id, name, alt_names, (kind = 'waterfall') * 1000 + COALESCE(height_m, 0) FROM point "
+            sql = ("SELECT id, name, alt_names, COALESCE(area_ha, 0), kind = 'sea' FROM water "
                    "WHERE name IS NOT NULL AND key IS NOT NULL")
-        for oid, name, alts, weight in self._conn().execute(sql):
+        else:
+            sql = ("SELECT id, name, alt_names, (kind = 'waterfall') * 1000 + COALESCE(height_m, 0), 0 FROM point "
+                   "WHERE name IS NOT NULL AND key IS NOT NULL")
+        for oid, name, alts, weight, sea in self._conn().execute(sql):
             seen = set()
             for k, x in enumerate([name] + (json.loads(alts) if alts else [])):
                 n = slug(x or "")
                 if not n or n in seen:
                     continue
                 seen.add(n)
-                # (slug, slug bez członu rodzajowego – tylko wody, id, alias?, waga)
-                idx.append((n, _strip_generic(n) if kind == "water" else n, oid, k > 0, float(weight or 0)))
+                # (slug, slug bez członu rodzajowego – tylko wody, id, alias?, waga); aliasy morza („Bałtyk”,
+                # „Morze”) liczą się jak nazwa, więc w grupie wygrywa największe – Morze Bałtyckie (§ 5.3)
+                idx.append((n, _strip_generic(n) if kind == "water" else n, oid, k > 0 and not sea,
+                            float(weight or 0)))
         with self._lock:
             self._search_cache[kind] = idx
         return idx
