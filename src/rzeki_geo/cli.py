@@ -27,7 +27,8 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
     opts = {"work": Path(a.work), "offline": a.offline, "refresh": a.refresh,
             "bdot": Path(a.bdot) if a.bdot else None, "stations": Path(a.stations) if a.stations else None,
             "image_overrides": Path(a.image_overrides) if a.image_overrides else Path(a.data) / "image_overrides.csv",
-            "no_images": a.no_images}
+            "no_images": a.no_images, "no_waters": a.no_waters, "no_points": a.no_points,
+            "oxbow_as_river": a.oxbow_as_river}
     mods = []
     for name in BUILTIN:
         if getattr(a, f"no_{name}"):
@@ -92,6 +93,10 @@ def main(argv=None):
     g.add_argument("--no-wikipedia", action="store_true", help="bez wstępów Wikipedii i zdjęć (krok 4)")
     g.add_argument("--no-imgw", action="store_true", help="bez powiązania ze stacjami IMGW (krok 5)")
     g.add_argument("--no-images", action="store_true", help="bez zdjęć z Commons")
+    g.add_argument("--no-waters", action="store_true", help="bez wód stojących i zapór (schemat 2: tabele puste)")
+    g.add_argument("--no-points", action="store_true", help="bez źródeł i wodospadów (schemat 2: tabela pusta)")
+    g.add_argument("--oxbow-as-river", action="store_true",
+                   help="starorzecza (water=oxbow) jako poligony rzeczne, jak w schemacie 1 (awaryjnie, D7)")
     g.add_argument("--bdot", metavar="PLIK", help="GeoParquet OT_SWRS_L (domyślnie WORK/OT_SWRS_L.parquet)")
     g.add_argument("--stations", metavar="PLIK", help="CSV stacji IMGW (domyślnie WORK/imgw_stations.csv)")
     g.add_argument("--image-overrides", metavar="PLIK", help="ręczne podpisy zdjęć: file,author "

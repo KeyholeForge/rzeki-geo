@@ -35,6 +35,8 @@ class State:
     ctx: E.EnrichContext
     inside: np.ndarray            # bool: środek odcinka w granicach Polski (do miar jakości i przycięcia bazy)
     stats: dict = field(default_factory=dict)
+    waters: object | None = None  # waters.WaterResult (schemat 2)
+    points: object | None = None  # points.PointResult (schemat 2)
 
 
 def transformers():
@@ -157,12 +159,21 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     mods = E.load_enrichers([e for e in enrichers if isinstance(e, str)]) + [e for e in enrichers if not isinstance(e, str)]
     E.run_phase(mods, ctx, "net")
 
+    if options and options.get("oxbow_as_river"):   # awaryjnie: starorzecza jak przed schematem 2 (D7)
+        for a in data["areas"]:
+            if a["tags"].get("water") == "oxbow":
+                a["river"] = True
     pieces = river_pieces(data["areas"], fwd, log)
     lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
     pmain = piece_main_way(net, pieces, lines)
-    lakes = [shapely.from_wkb(a["wkb"]) for a in data["areas"] if not a["river"]]
-    lakes = shapely.transform(np.array(lakes, dtype=object), _to_xy(fwd))
-    lakes = merge_touching(shapely.make_valid(lakes), log=log) if len(lakes) else lakes
+    lake_idx = [i for i, a in enumerate(data["areas"]) if not a["river"]]
+    lakes = [shapely.from_wkb(data["areas"][i]["wkb"]) for i in lake_idx]
+    lakes = shapely.make_valid(shapely.transform(np.array(lakes, dtype=object), _to_xy(fwd))) if lakes else \
+        np.zeros(0, dtype=object)
+    polys = [None] * len(data["areas"])   # poligony wód stojących w metrach (krok wód, schemat 2)
+    for i, g in zip(lake_idx, lakes):
+        polys[i] = g
+    lakes = merge_touching(lakes, log=log) if len(lakes) else lakes
     coast = shapely.transform(np.array([shapely.linestrings(c) for c in data["coast"] if len(c) >= 2],
                                        dtype=object), _to_xy(fwd))
     log(f"przygotowanie geometrii: {time.monotonic() - t0:.0f} s")
@@ -204,5 +215,24 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
         inside = shapely.contains_xy(boundary, mid[:, 0], mid[:, 1])
     else:
         inside = np.ones(len(net), bool)
-    return State(net, links, courses, course_of, pieces, piece_course, boundary, data.get("osm_timestamp"),
-                 inv, ctx, inside, stats)
+    st = State(net, links, courses, course_of, pieces, piece_course, boundary, data.get("osm_timestamp"),
+               inv, ctx, inside, stats)
+    opts = ctx.options
+    if not (opts.get("no_waters") and opts.get("no_points")):
+        use_wd = any(getattr(m, "__name__", "") == "rzeki_geo.enrichers.wikidata" for m in mods)
+        if use_wd and not opts.get("no_wikidata") and "wdfeatures" not in ctx.shared:
+            from .enrichers.wdfeatures import Features
+            ctx.shared["wdfeatures"] = Features(opts.get("work", "work"), offline=bool(opts.get("offline")),
+                                                refresh=bool(opts.get("refresh")), log=log)
+        if not opts.get("no_waters"):
+            from .waters import build_waters
+            st.waters = build_waters(st, data, polys, log)
+        if not opts.get("no_points"):
+            from .points import build_points
+            st.points = build_points(st, data, log)
+        wdf = ctx.shared.get("wdfeatures")
+        if wdf is not None and wdf.ok:
+            ctx.add_source("wikidata", name="Wikidata", license="CC0 1.0", attribution="Wikidata (CC0)")
+            stats["wdfeatures_queries"] = wdf.queries
+        log(f"wody i punkty: {time.monotonic() - t0:.0f} s")
+    return st

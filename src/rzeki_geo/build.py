@@ -1,4 +1,5 @@
-"""Krok 6 ETL: zapis bazy ``geo-RRRRMMDD.db`` (schemat § 4.1 architektury v4).
+"""Krok 6 ETL: zapis bazy ``geo-RRRRMMDD.db`` (schemat § 4.1 architektury v4; schemat 2 – projekt jezior § 5.1
+i projekt źródeł § 4.1, zmiana tylko dodająca).
 
 Tabele::
 
@@ -10,6 +11,28 @@ Tabele::
     frag(id PK, course_id, flags, geom BLOB)  + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
     water_poly(id PK, course_id, geom BLOB)   + water_poly_idx USING rtree(...)
     course_station(course_id, station_id, distance_m, on_course)
+
+Schemat 2 (dodane tabele; część morska – ``water_mouth``, ``marine``, ``parent_id``, ``part_label``,
+``area_pl_ha`` – jest w schemacie, ale pusta do etapu 1b)::
+
+    water(id PK, key UNIQUE, name, alt_names, kind, area_ha, area_source, area_osm_ha, qid, plwiki_title,
+          name_source, outflow_course_id, osm_type, osm_id, prng_id, marine, parent_id, part_label, area_pl_ha,
+          year, bbox_min_lon, bbox_max_lon, bbox_min_lat, bbox_max_lat)
+    water_poly2(id PK, water_id, flags, geom BLOB) + water_poly2_idx USING rtree
+    water_course(water_id, course_id, role)          -- in | out | through
+    water_mouth(course_id PK, water_id, lon, lat)    -- etap 1b (morze)
+    water_station(water_id, station_id, distance_m)
+    water_dam(water_id PK, name, qid, osm_type, osm_id, river_course_id, year, year_src, height_m, height_src,
+              plwiki_title, link)
+    water_summary(water_id PK, …) / water_image(water_id PK, …)   -- jak summary / image
+    point(id PK, key UNIQUE, kind, name, alt_names, qid, plwiki_title, height_m, height_source, course_id, role,
+          main_source, course_m, link_m, frag_id, lon, lat /*int 1e-5°*/, osm_type, osm_id, osm_ids, flags)
+          + point_idx USING rtree
+    point_summary(point_id PK, …) / point_image(point_id PK, …)
+
+``water_poly2.flags``: bit 0 – kawałek ma krawędzie cięcia siatką 0,02° (leżą na liniach siatki; lookup pomija
+je w odległości do brzegu); bit 1 – linia brzegu morza (etap 1b). ``point.flags``: bity 0–2 – klasa powiązania
+źródła (1 R1, 2 R2, 3 R3, 4 R4; 0 – wodospad).
 
 ``frag.flags``: bit 0 – odcinek podziemny (``tunnel=*``, ``covered=yes``, ``location=underground``);
 bit 1 – środek fragmentu leży w poligonie rzecznym; bity 2–4 – rodzaj odcinka OSM (indeks w
@@ -35,7 +58,7 @@ from .network import KIND_CODE
 from .pipeline import SIMPLIFY_M, State
 from .quality import measure
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 FRAG_MAX_M = 500.0
 BORDER_KEEP_M = 3000.0      # odcinki do 3 km za granicą zostają (mapka przy granicy)
 BOUNDARY_BUFFER_M = 500.0   # punkt ≤ 500 m za granicą nie jest jeszcze „poza Polską” (rzeki graniczne)
@@ -67,11 +90,78 @@ CREATE TABLE water_poly(id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, geom
 CREATE VIRTUAL TABLE water_poly_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
 CREATE TABLE course_station(course_id INTEGER NOT NULL, station_id TEXT NOT NULL, distance_m REAL,
                             on_course INTEGER NOT NULL);
+CREATE TABLE water(
+    id INTEGER PRIMARY KEY,
+    key TEXT UNIQUE,
+    name TEXT,
+    alt_names TEXT,
+    kind TEXT NOT NULL,
+    area_ha REAL,
+    area_source TEXT,
+    area_osm_ha REAL,
+    qid TEXT,
+    plwiki_title TEXT,
+    name_source TEXT,
+    outflow_course_id INTEGER,
+    osm_type TEXT,
+    osm_id INTEGER,
+    prng_id TEXT,
+    marine INTEGER NOT NULL DEFAULT 0,
+    parent_id INTEGER,
+    part_label TEXT,
+    area_pl_ha REAL,
+    year INTEGER,
+    bbox_min_lon REAL, bbox_max_lon REAL, bbox_min_lat REAL, bbox_max_lat REAL
+);
+CREATE TABLE water_poly2(id INTEGER PRIMARY KEY, water_id INTEGER NOT NULL, flags INTEGER NOT NULL, geom BLOB NOT NULL);
+CREATE VIRTUAL TABLE water_poly2_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
+CREATE TABLE water_course(water_id INTEGER NOT NULL, course_id INTEGER NOT NULL, role TEXT NOT NULL);
+CREATE TABLE water_mouth(course_id INTEGER PRIMARY KEY, water_id INTEGER NOT NULL, lon REAL, lat REAL);
+CREATE TABLE water_station(water_id INTEGER NOT NULL, station_id TEXT NOT NULL, distance_m REAL);
+CREATE TABLE water_dam(water_id INTEGER PRIMARY KEY, name TEXT, qid TEXT, osm_type TEXT, osm_id INTEGER,
+                       river_course_id INTEGER, year INTEGER, year_src TEXT, height_m REAL, height_src TEXT,
+                       plwiki_title TEXT, link TEXT NOT NULL);
+CREATE TABLE water_summary(water_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
+CREATE TABLE water_image(water_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
+                         title TEXT, author TEXT, license TEXT NOT NULL, license_url TEXT);
+CREATE TABLE point(
+    id INTEGER PRIMARY KEY,
+    key TEXT UNIQUE,
+    kind TEXT NOT NULL,
+    name TEXT,
+    alt_names TEXT,
+    qid TEXT,
+    plwiki_title TEXT,
+    height_m REAL,
+    height_source TEXT,
+    course_id INTEGER,
+    role TEXT NOT NULL,
+    main_source INTEGER NOT NULL DEFAULT 0,
+    course_m REAL,
+    link_m REAL,
+    frag_id INTEGER,
+    lon INTEGER NOT NULL,
+    lat INTEGER NOT NULL,
+    osm_type TEXT,
+    osm_id INTEGER,
+    osm_ids TEXT,
+    flags INTEGER NOT NULL DEFAULT 0
+);
+CREATE VIRTUAL TABLE point_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat);
+CREATE TABLE point_summary(point_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
+CREATE TABLE point_image(point_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
+                         title TEXT, author TEXT, license TEXT NOT NULL, license_url TEXT);
 """
 INDEXES = """
 CREATE INDEX course_qid ON course(qid);
 CREATE INDEX course_station_course ON course_station(course_id);
 CREATE INDEX frag_course ON frag(course_id);   -- karta cieku i kształt na mapę: fragmenty jednego cieku
+CREATE INDEX water_qid ON water(qid);
+CREATE INDEX water_course_water ON water_course(water_id);
+CREATE INDEX water_course_course ON water_course(course_id);
+CREATE INDEX water_station_water ON water_station(water_id);
+CREATE INDEX water_poly2_water ON water_poly2(water_id);
+CREATE INDEX point_course ON point(course_id);
 """
 
 
@@ -112,6 +202,76 @@ def make_frags(st: State, keep: np.ndarray):
             acc += s
         out.append((cid, base_flags, ll[a + i0:b], xy[i0:]))
     return out
+
+
+def _write_waters(con, wr) -> None:
+    rows = []
+    bbox: dict[int, list] = {}
+    prow, pidx = [], []
+    for pid, (wid, flags, rings, (x0, x1, y0, y1)) in enumerate(wr.pieces, start=1):
+        blob = enc.encode_polygon(rings)
+        if not blob:
+            continue
+        prow.append((pid, wid, flags, blob))
+        pidx.append((pid, x0, x1, y0, y1))
+        b = bbox.setdefault(wid, [x0, x1, y0, y1])
+        b[0], b[1], b[2], b[3] = min(b[0], x0), max(b[1], x1), min(b[2], y0), max(b[3], y1)
+    for w in wr.waters:
+        if w.id not in bbox:
+            continue
+        b = bbox[w.id]
+        rows.append((w.id, w.key, w.name, json.dumps(w.alt_names, ensure_ascii=False) if w.alt_names else None,
+                     w.kind, round(w.area_ha, 3), w.area_source, round(w.area_osm_ha, 3), w.qid, w.plwiki_title,
+                     w.name_source, w.outflow_course_id, w.osm_type, w.osm_id, None, 0, None, None, None, w.year,
+                     *b))
+    con.executemany(f"INSERT INTO water VALUES ({','.join('?' * 24)})", rows)
+    con.executemany("INSERT INTO water_poly2 VALUES (?,?,?,?)", prow)
+    con.executemany("INSERT INTO water_poly2_idx VALUES (?,?,?,?,?)", pidx)
+    have = {r[0] for r in rows}
+    con.executemany("INSERT INTO water_course VALUES (?,?,?)", [r for r in wr.courses if r[0] in have])
+    con.executemany("INSERT INTO water_station VALUES (?,?,?)", [r for r in wr.stations if r[0] in have])
+    con.executemany("INSERT INTO water_dam VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    [(wid, d["name"], d["qid"], d["osm_type"], d["osm_id"], d["river_course_id"], d["year"],
+                      d["year_src"], d["height_m"], d["height_src"], d["plwiki_title"], d["link"])
+                     for wid, d in wr.dams.items() if wid in have])
+    con.executemany("INSERT INTO water_summary VALUES (?,?,?,?)",
+                    [(wid, *v) for wid, v in wr.summaries.items() if wid in have])
+    con.executemany("INSERT INTO water_image VALUES (?,?,?,?,?,?,?,?,?)",
+                    [(wid, i["url"], i.get("width"), i.get("height"), i["page"], i.get("title"), i.get("author"),
+                      i["license"], i.get("license_url")) for wid, i in wr.images.items() if wid in have])
+
+
+def _write_points(con, pr, frags, order) -> None:
+    """Tabela ``point`` (+ R*Tree); ``frag_id`` – najbliższy punktowi fragment jego cieku."""
+    from .points import CLASS_CODE
+    fid_of = np.empty(len(order), dtype=np.int64)
+    fid_of[order] = np.arange(1, len(order) + 1)
+    by_course: dict[int, list[int]] = {}
+    want = {p.course_id for p in pr.points if p.course_id is not None}
+    for k, f in enumerate(frags):
+        if f[0] in want:
+            by_course.setdefault(f[0], []).append(k)
+    rows, idx = [], []
+    for p in pr.points:
+        frag_id = None
+        if p.course_id is not None and p.course_id in by_course:
+            ks = by_course[p.course_id]
+            lines = [shapely.linestrings(frags[k][3]) if len(frags[k][3]) > 1
+                     else shapely.points(frags[k][3][0]) for k in ks]
+            d = shapely.distance(np.array(lines, dtype=object), shapely.points(p.x, p.y))
+            frag_id = int(fid_of[ks[int(np.argmin(d))]])
+        qlon, qlat = enc.quantize(p.lon), enc.quantize(p.lat)
+        rows.append((p.id, p.key, p.kind, p.name, json.dumps(p.alt_names, ensure_ascii=False) if p.alt_names else None,
+                     p.qid, p.plwiki_title, p.height_m, p.height_source, p.course_id, p.role, p.main_source,
+                     p.course_m, p.link_m, frag_id, qlon, qlat, p.osm_type, p.osm_id,
+                     json.dumps(p.osm_ids), CLASS_CODE.get(p.cls or "", 0)))
+        idx.append((p.id, p.lon, p.lon, p.lat, p.lat))
+    con.executemany(f"INSERT INTO point VALUES ({','.join('?' * 21)})", rows)
+    con.executemany("INSERT INTO point_idx VALUES (?,?,?,?,?)", idx)
+    con.executemany("INSERT INTO point_summary VALUES (?,?,?,?)", [(pid, *v) for pid, v in pr.summaries.items()])
+    con.executemany("INSERT INTO point_image VALUES (?,?,?,?,?,?,?,?,?)",
+                    [(pid, i["url"], i.get("width"), i.get("height"), i["page"], i.get("title"), i.get("author"),
+                      i["license"], i.get("license_url")) for pid, i in pr.images.items()])
 
 
 def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Path:
@@ -200,9 +360,20 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
     con.executemany("INSERT INTO course_station VALUES (?,?,?,?)",
                     [(cid, r.station_id, r.distance_m, r.on_course)
                      for cid, rs in st.ctx.stations.items() for r in rs])
+    review = {}
+    if st.waters is not None:
+        _write_waters(con, st.waters)
+        review.update(st.waters.review)
+    if st.points is not None:
+        _write_points(con, st.points, frags, order)
+        review.update(st.points.review)
     con.executescript(INDEXES)
 
     quality = measure(net, st.courses, st.course_of, st.inside)
+    if st.waters is not None:
+        quality["waters"] = st.waters.stats
+    if st.points is not None:
+        quality["points"] = st.points.stats
     meta = {
         "schema_version": str(SCHEMA_VERSION),
         "version": version,
@@ -219,7 +390,16 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
                               "boundary_buffer_m": BOUNDARY_BUFFER_M}),
         "quality": json.dumps(quality, ensure_ascii=False),
         "etl_stats": json.dumps({**st.stats, "enrichers": st.ctx.stats}, ensure_ascii=False, default=str),
+        "review": json.dumps(review, ensure_ascii=False, default=str),
     }
+    wdf = st.ctx.shared.get("wdfeatures")
+    if wdf is not None and wdf.ok:
+        src = json.loads(meta["sources"])
+        src["wikidata_features"] = {"name": "Wikidata (wody, zapory, punkty)", "license": "CC0 1.0",
+                                    "fetched_at": wdf.data.get("fetched_at")}
+        src["plwiki_infobox"] = {"name": "Wikipedia (pl), szablon „Zbiornik infobox” – rok i wysokość zapory",
+                                 "license": "CC BY-SA 4.0", "attribution": "wg Wikipedii (CC BY-SA 4.0)"}
+        meta["sources"] = json.dumps(src, ensure_ascii=False)
     con.executemany("INSERT INTO meta VALUES (?,?)", list(meta.items()))
     con.commit()
     con.execute("ANALYZE")
@@ -228,5 +408,6 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
     con.close()
     os.replace(tmp, path)
     log(f"build: {path} – {path.stat().st_size / 1e6:.1f} MB, fragmentów {len(rows)}, poligonów {len(prow)}, "
-        f"cieków {len(crow)} (z geometrią {len(used_courses)}) w {time.monotonic() - t0:.0f} s")
+        f"cieków {len(crow)} (z geometrią {len(used_courses)}), wód {len(st.waters.waters) if st.waters else 0}, "
+        f"punktów {len(st.points.points) if st.points else 0} w {time.monotonic() - t0:.0f} s")
     return path
