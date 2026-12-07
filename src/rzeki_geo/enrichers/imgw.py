@@ -1,8 +1,10 @@
 """Krok 5 ETL: powiązanie cieków ze stacjami wodowskazowymi IMGW (``post_chain`` → tabela ``course_station``).
 
-Wejście: CSV ``station_id,name,river,lat,lon,wikidata_qid`` (``--stations``, domyślnie
+Wejście: CSV ``station_id,name,river,lat,lon,wikidata_qid[,kind]`` (``--stations``, domyślnie
 ``work/imgw_stations.csv``) – eksport z bazy serwera aplikacji (README, „Stacje IMGW”). ``river`` to nazwa cieku
-z IMGW, ``wikidata_qid`` – QID rzeki, gdy serwer go zna.
+(akwenu) z IMGW, ``wikidata_qid`` – QID rzeki, gdy serwer go zna, ``kind`` – ``water_body_kind`` IMGW
+(``river|canal|lake|reservoir|lagoon|sea``). Cieki dostają stacje ``river``/``canal`` (albo bez ``kind``);
+stacje ``lake``/``reservoir`` wiąże krok wód stojących (``waters.link_stations``, tabela ``water_station``).
 
 Reguły: (1) QID stacji = QID cieku → najbliższy ciek z tym QID (≤ ``QID_MAX_M``, 2 km – wodowskaz bywa na
 odnodze lub kanale obok); (2) inaczej nazwa rzeki z IMGW = nazwa cieku (albo inna nazwa z OSM) i wodowskaz
@@ -39,7 +41,8 @@ def load_stations(path: Path) -> list[dict]:
             continue
         out.append({"station_id": r["station_id"].strip(), "name": r.get("name", "").strip(),
                     "river": (r.get("river") or "").strip(), "lat": lat, "lon": lon,
-                    "qid": (r.get("wikidata_qid") or "").strip() or None})
+                    "qid": (r.get("wikidata_qid") or "").strip() or None,
+                    "kind": (r.get("kind") or "").strip() or None})
     return out
 
 
@@ -63,7 +66,10 @@ def post_chain(ctx) -> None:
         return
     from ..pipeline import transformers
     fwd, _ = transformers()
-    stations = load_stations(path)
+    all_stations = load_stations(path)
+    ctx.shared["imgw_stations"] = all_stations   # jeziora i zbiorniki: krok wód (schemat 2)
+    # cieki: stacje rzeczne i kanałowe (kolumna ``kind`` opcjonalna – stare pliki mają tylko takie stacje)
+    stations = [s for s in all_stations if s["kind"] in (None, "river", "canal")]
     by_qid: dict[str, list[int]] = {}
     by_name: dict[str, list[int]] = {}
     for c in ctx.iter_courses(named_only=True):

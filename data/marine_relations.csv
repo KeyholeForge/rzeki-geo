@@ -1,0 +1,8 @@
+# Relacje akwenów morskich przekraczające granicę Polski – w wycinku Geofabrik niekompletne (brak członków po stronie
+# rosyjskiej i niemieckiej), dlatego `rzeki-geo extract` pobiera je w całości z API OSM:
+# https://api.openstreetmap.org/api/0.6/relation/<relation>/full (pamięć podręczna WORK/marine/, wersje w meta.marine_relations).
+# Granic morskich (boundary=maritime) nie pobieramy: decyzja D10 = A (za morzem terytorialnym `outside`, jak dziś).
+relation,name,note
+8259509,Zatoka Gdańska,Q213367; część rosyjska
+9037646,Zatoka Pomorska,Q326170; część niemiecka
+8140878,Zalew Wiślany,Q5605; natural=bay + place=sea; część rosyjska
