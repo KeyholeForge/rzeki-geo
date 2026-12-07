@@ -100,3 +100,5 @@ morze_westerplatte,54.40600,18.66500,10,card,Kanał Portowy,,Kanał Portowy → 
 szukaj_baltyk,,,,search:waters,bałtyk,,,wyszukiwarka;morze,"alias „Bałtyk” – Morze Bałtyckie przed jeziorami „Bałtyk”",,first.key=Q545
 szukaj_morze,,,,search:waters,morze,,,wyszukiwarka;morze,alias „Morze”,,first.key=Q545
 szukaj_zatoka,,,,search:waters,zatoka,,,wyszukiwarka;morze,"zatoki morskie na początku (największe w grupie)",,items.key~Q326170; items.key~Q213367; items.key~Q2119446; first.kind=bay
+duza_woda_bialobrzegi,52.44800,21.06000,10,,,,,duza_woda;woda_pierwsza,"Białobrzegi (Zalew Zegrzyński ok. 230 m, rów bez nazwy 73 m, bliżej staw bez nazwy) – reguła „duża woda” (b), 2026-12-07",water,water.qid=Q184467; cands~Rów bez nazwy
+duza_woda_rudawka,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,duza_woda,nazwany ciek bez dużej wody w pobliżu – reguła (c) bez zmian,course,

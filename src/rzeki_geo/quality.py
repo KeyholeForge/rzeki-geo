@@ -14,13 +14,15 @@ WATER_THRESHOLDS = {"big_named_pct": 95.0, "big_outflow_pct": 75.0}
 POINT_THRESHOLDS = {"waterfalls_named_on_course_pct": 95.0}
 SIZE_LIMIT_MB = 220.0          # cel wariantu B (projekt jezior § 7.2)
 SIZE_HARD_LIMIT_MB = 250.0     # limit twardy: powyżej – oszczędności, nie podnoszenie limitu
-# część morska (projekt jezior § 2.8.1, § 7.2): akweny z tabeli i oczekiwany rodzic (None = dowolny akwen morski)
+# część morska (projekt jezior § 2.8.1, § 7.2): akweny z tabeli i oczekiwany rodzic (None = dowolny akwen morski);
+# zalewy odpływające do zatok – wg data/marine_outflow.csv
 SEA_NAME = "Morze Bałtyckie"
 MARINE_EXPECTED = {
-    "Zatoka Pomorska": SEA_NAME, "Zatoka Gdańska": SEA_NAME, "Zalew Wiślany": SEA_NAME,
+    "Zatoka Pomorska": SEA_NAME, "Zatoka Gdańska": SEA_NAME, "Zalew Wiślany": "Zatoka Gdańska",
     "Zatoka Pucka": "Zatoka Gdańska", "Zewnętrzna Zatoka Pucka": "Zatoka Pucka",
     "Zatoka Pucka Wewnętrzna": "Zatoka Pucka", "Zatoka Rewska": "Zatoka Pucka Wewnętrzna",
-    "Zalew Szczeciński": SEA_NAME, "Roztoka Odrzańska": "Zalew Szczeciński", "Zalew Kamieński": SEA_NAME,
+    "Zalew Szczeciński": "Zatoka Pomorska", "Roztoka Odrzańska": "Zalew Szczeciński",
+    "Zalew Kamieński": "Zatoka Pomorska",
     **{n: None for n in ("Zatoka Cicha", "Zatoka Skoszewska", "Zatoka Wrzosowska", "Zatoka Świdna",
                          "Zatoka Nowowarpieńska", "Zatoka Stepnicka", "Zatoka Boleń", "Promna", "Zatoka Wódzka",
                          "Wielkomękowska Głębia", "Karpinka", "Gąsierzyńska Zatoka", 'Zatoczka "Dzikiej Róży"')},

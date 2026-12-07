@@ -88,6 +88,8 @@ COURSE_POINTS_MAX = 20
 GRID_Q = 2000            # siatka cięcia water_poly2: 0,02° = 2000 × 1e-5°
 F_CUT, F_MARINE = 1, 2   # water_poly2.flags
 MARINE_LAND_M = 300.0    # D8: karta akwenu morskiego na lądzie do 300 m od wody (przy słabym GPS max(300 m, R))
+BIG_WATER_HA = 50.0      # „duża woda” (2026-12-07): wody stojące od 50 ha w wyniku do max(300 m, R) od brzegu
+BIG_WATER_LAND_M = 300.0
 MARINE_TIE_M = 50.0
 MOUTHS_R = 2000.0
 MAX_MOUTHS = 3
@@ -362,6 +364,7 @@ class GeoDB:
         self._station_ll = self._has_water_extra["water_station"] and "lon" in {
             r[1] for r in con.execute("PRAGMA table_info(water_station)")}
         self._marine_tree = None
+        self._big_waters = None
         self._has_point = {"point", "point_idx"} <= tables
         self._has_point_extra = {t: t in tables for t in ("point_summary", "point_image")}
         self._has_point_node = "point_node" in tables
@@ -638,9 +641,10 @@ class GeoDB:
         # --- schemat 2: wody stojące i punkty ---
         if self._has_water:
             found = self._waters_near(lat, lon, R, kx, ky)
+            found, big_first = self._big_water_first(found, cands, dist, acc, base["candidates"])
             base["waters"] = [self._water_entry(wid, d, inside, (lat, lon, kx, ky) if marine else None)
                               for d, inside, wid, marine in found]
-            base["primary"] = self._primary(found, cands, dist, acc, mode)
+            base["primary"] = "water" if big_first else self._primary(found, cands, dist, acc, mode)
             if with_map and base["map"] is not None:
                 base["map"]["areas"] = self._areas(lat, lon, kx, ky, [wid for _, _, wid, _ in found])
         if self._has_point:
@@ -660,7 +664,8 @@ class GeoDB:
     def _waters_near(self, lat, lon, r_m, kx, ky) -> list[tuple]:
         """[(odległość do brzegu, w_poligonie, water_id, morski)] dla wód ≤ ``r_m`` (akweny morskie ≤ max(300 m,
         ``r_m``) – D8), rosnąco, maks. ``MAX_WATERS``; najwyżej jeden akwen morski."""
-        r_q = max(r_m, MARINE_LAND_M) if self._has_marine else r_m
+        r_q = max(r_m, BIG_WATER_LAND_M, MARINE_LAND_M if self._has_marine else 0.0)
+        big = self._big()
         dlat = r_q / (ky * enc.SCALE)
         dlon = r_q / (kx * enc.SCALE)
         lon0, lat0 = round(lon * enc.SCALE), round(lat * enc.SCALE)
@@ -698,13 +703,34 @@ class GeoDB:
             if wid in marine:
                 if d <= r_q:
                     sea.append((round(d, 1), inside, wid, True))
-            elif d <= r_m:
+            elif d <= r_m or (wid in big and d <= max(r_m, BIG_WATER_LAND_M)):
                 out.append((round(d, 1), inside, wid, False))
         if sea:
             out.append(self._pick_marine(sea))
         # w środku: najpierw jezioro lub zalew natural=water, potem akwen morski (§ 4.6 b 2)
         out.sort(key=lambda t: (t[0], t[3], t[2]))
         return out[:MAX_WATERS]
+
+    def _big(self) -> dict[int, str | None]:
+        """Duże wody stojące (≥ ``BIG_WATER_HA``, bez akwenów morskich): id → nazwa (wczytane raz)."""
+        if self._big_waters is None:
+            self._big_waters = dict(self._conn().execute(
+                "SELECT id, name FROM water WHERE marine=0 AND area_ha >= ?", (BIG_WATER_HA,)).fetchall())
+        return self._big_waters
+
+    def _big_water_first(self, found, cands, dist, acc, cand_info) -> tuple[list, bool]:
+        """Reguła „duża woda” (b): najbliższy ciek bez nazwy (rów, bezimienny ciek), punkt poza poligonem rzeki
+        i poza mniejszą wodą, a w wyniku jest nazwana duża woda → ona pierwsza i ``primary = water``. Nazwany ciek
+        wygrywa dalej po odległości (c)."""
+        if not found or not cands or (acc is not None and acc > WEAK_ACCURACY_M):
+            return found, False
+        if cand_info[0].get("name") or any(dist[cid][2] for _, cid in cands) or found[0][1]:
+            return found, False
+        big = self._big()
+        hit = next((f for f in found if not f[3] and big.get(f[2])), None)
+        if hit is None:
+            return found, False
+        return [hit] + [f for f in found if f is not hit], True
 
     # --- etap 1b: część morska ---------------------------------------------------------------------
     def _marine(self) -> dict:

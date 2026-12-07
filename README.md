@@ -259,13 +259,14 @@ odpowiedzi to podpis OSM, a gdy w odpowiedzi jest ciek z nazwą z BDOT10k – ta
 
 **Schemat 2** (gdy baza ma tabele `water*`/`point*`; na bazie schematu 1 odpowiedź jest jak dotąd):
 
-- `waters` – do 3 wód ≤ `R` (odległość do brzegu, w środku 0 m; krawędzie cięcia siatką się nie liczą), każda
+- `waters` – do 3 wód ≤ `R`, wody od 50 ha ≤ max(300 m, `R`) („duża woda”, 2026-12-07) (odległość do brzegu, w środku 0 m; krawędzie cięcia siatką się nie liczą), każda
   z `key`, `display_name` („Staw bez nazwy”…), `kind`, `kind_label`, `area_ha` (+ `area_source`), `inside`,
   `distance_m`, `inflows` (maks. 10 + `inflows_total`), `through`, `outflow` + `chain`/`sea`, `stations`, `dam`
   (`name`, `qid`, `river`, `year`, `height_m`, `source`, `sources`), `year`, `summary`, `image`, `name_source`, `osm`;
 - `primary` – podpowiedź (§ 4.2 projektu jezior): `water` (w wodzie, poza poligonem rzeki; albo brzeg bliżej niż
   ciek o > max(25 m, dokładność)), `course` (karta cieku albo punkt w poligonie rzeki), `null` (lista; zawsze przy
-  dokładności > 100 m);
+  dokładności > 100 m); reguła „duża woda”: najbliższy ciek bez nazwy, punkt poza poligonem rzeki i poza inną
+  wodą, a w `waters` jest nazwana woda od 50 ha → ona pierwsza i `water` (nazwany ciek wygrywa dalej po odległości);
 - `points` – do 5 punktów: najpierw „Jesteś przy” (`at`, ≤ max(50 m, dokładność); punkt scalony – do najbliższego
   węzła), potem punkty na cieku z `candidates[0]` ≤ 3 km z `along` (`upstream|downstream`, odległość wzdłuż
   cieku), potem inne ≤ `R` (azymut, kierunek); kandydaci cieku mają `source`, gdy znane jest ich źródło;
