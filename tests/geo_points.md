@@ -91,3 +91,6 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
 - **brak_wody:** QID nie jest wymagany; Marianka (dopływ Wieprza) to prawdopodobnie Q18817246.
 - **wisla_bulwary:** to współrzędna z dokumentu. Leży 36 m od krawędzi poligonu, a nie na lustrze wody; zostawiona
   celowo, bo dla tego miejsca zmierzono 98 m i 140 m.
+- **duza_woda_bialobrzegi:** reguła „duża woda” (2026-12-07): Zalew Zegrzyński ok. 230 m od punktu, bliżej rów bez
+  nazwy (73 m) i staw bez nazwy (28 m). Na górze ma być karta zalewu, rów zostaje na liście.
+- **duza_woda_rudawka:** kontrola reguły (c) – nazwany ciek bez dużej wody w pobliżu dalej daje kartę cieku.
