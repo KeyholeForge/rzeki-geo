@@ -9,6 +9,10 @@ from .courses import Course, chain
 from .network import Network
 
 THRESHOLDS = {"river": 97.0, "stream": 93.0, "unnamed_stream": 90.0}
+# schemat 2 (projekt jezior § 7.2, projekt źródeł § 7.2)
+WATER_THRESHOLDS = {"big_named_pct": 95.0, "big_outflow_pct": 75.0}
+POINT_THRESHOLDS = {"waterfalls_named_on_course_pct": 95.0}
+SIZE_LIMIT_MB = 220.0
 
 
 def course_status(courses: list[Course]) -> tuple[np.ndarray, np.ndarray]:
@@ -60,4 +64,27 @@ def format_quality(q: dict) -> list[str]:
             continue
         mark = "" if thr is None else ("  OK" if v >= thr else f"  PONIŻEJ PROGU {thr:.0f} %")
         out.append(f"  {label:42s} {v:6.2f} %  ({km:,.0f} km){mark}".replace(",", " "))
+    return out
+
+
+def format_quality2(q: dict) -> list[str]:
+    """Progi schematu 2: zbiorniki > 100 ha z nazwą i z odpływem, nazwane wodospady przy cieku."""
+    out = []
+    w = q.get("waters")
+    if w:
+        big = w.get("big") or 0
+        for label, num, thr in (("zbiorniki > 100 ha z nazwą", w.get("big_named", 0), WATER_THRESHOLDS["big_named_pct"]),
+                                ("zbiorniki > 100 ha z odpływem z topologii", w.get("big_outflow", 0),
+                                 WATER_THRESHOLDS["big_outflow_pct"])):
+            pct = 100.0 * num / big if big else 0.0
+            mark = "  OK" if pct >= thr else f"  PONIŻEJ PROGU {thr:.0f} %"
+            out.append(f"  {label:42s} {pct:6.2f} %  ({num} z {big}){mark}")
+    pt = q.get("points")
+    if pt:
+        n = pt.get("waterfalls_named") or 0
+        k = pt.get("waterfalls_named_on_course") or 0
+        pct = 100.0 * k / n if n else 0.0
+        thr = POINT_THRESHOLDS["waterfalls_named_on_course_pct"]
+        out.append(f"  {'nazwane wodospady z ciekiem ≤ 25 m':42s} {pct:6.2f} %  ({k} z {n})"
+                   + ("  OK" if pct >= thr else f"  PONIŻEJ PROGU {thr:.0f} %"))
     return out

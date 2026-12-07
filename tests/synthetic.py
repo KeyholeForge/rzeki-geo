@@ -10,6 +10,11 @@ Układ (x na wschód, y na północ, metry)::
     Rudawka 2: (-3000,-3000) → (-3000,-1000) – kończy się w jeziorze (koło r=200 m wokół (-3000,-1000))
     Odpływ (stream): (-3000,-790) → (-1000,-800) → (0,0) [źródło Wielkiej]
     rów przy poligonie: (3200,70) → (3600,70) – koniec 20 m od poligonu
+
+Schemat 2: jezioro to „Zalew Testowy” (water=reservoir) z zaporą przy wyjściu Odpływu; staw bez nazwy
+40 × 40 m (0,16 ha – w bazie) i oczko 20 × 20 m (0,04 ha – poniżej progu D1-B) koło (-4500, 4500);
+źródło „Źródło Małej” w pierwszym węźle Małej (10), wodospad „Wodospad Testowy” (5 m) w węźle 2 Wielkiej,
+źródło-kapliczka (amenity) przy początku rowu (-1000, 2000) – odsiew.
 """
 from __future__ import annotations
 
@@ -51,11 +56,26 @@ def world() -> dict:
     river = shapely.Polygon([ll(2500, -50), ll(3600, -50), ll(3600, 50), ll(2500, 50)])
     boundary = shapely.Polygon([ll(-6000, -6000), ll(6000, -6000), ll(6000, 6000), ll(-6000, 6000)])
     coast = [np.array([ll(5000, -2000), ll(5000, 2000)])]
+    pond = shapely.Polygon([ll(-4500, 4500), ll(-4460, 4500), ll(-4460, 4540), ll(-4500, 4540)])
+    puddle = shapely.Polygon([ll(-4300, 4500), ll(-4280, 4500), ll(-4280, 4520), ll(-4300, 4520)])
     areas = [
-        {"id": 100, "from_way": True, "tags": {"natural": "water", "water": "lake"}, "river": False,
-         "wkb": shapely.to_wkb(lake)},
+        {"id": 100, "from_way": True, "tags": {"natural": "water", "water": "reservoir", "name": "Zalew Testowy"},
+         "river": False, "wkb": shapely.to_wkb(lake)},
         {"id": 101, "from_way": True, "tags": {"natural": "water", "water": "river"}, "river": True,
          "wkb": shapely.to_wkb(river)},
+        {"id": 102, "from_way": True, "tags": {"natural": "water", "water": "pond"}, "river": False,
+         "wkb": shapely.to_wkb(pond)},
+        {"id": 103, "from_way": True, "tags": {"natural": "water"}, "river": False, "wkb": shapely.to_wkb(puddle)},
     ]
-    return {"ways": ways, "relations": [], "areas": areas, "coast": coast,
+    dams = [{"type": "w", "id": 900, "tags": {"waterway": "dam"},
+             "wkb": shapely.to_wkb(shapely.LineString([ll(-3030, -805), ll(-2970, -805)]))}]
+    points = [
+        {"type": "n", "id": 10, "tags": {"natural": "spring", "name": "Źródło Małej"},
+         "lon": ll(1000, 3000)[0], "lat": ll(1000, 3000)[1], "nodes": [10]},
+        {"type": "n", "id": 2, "tags": {"waterway": "waterfall", "name": "Wodospad Testowy", "height": "5"},
+         "lon": ll(1000, 0)[0], "lat": ll(1000, 0)[1], "nodes": [2]},
+        {"type": "n", "id": 21, "tags": {"natural": "spring", "name": "Kapliczka", "amenity": "place_of_worship"},
+         "lon": ll(-1000, 2000)[0], "lat": ll(-1000, 2000)[1], "nodes": [21]},
+    ]
+    return {"ways": ways, "relations": [], "areas": areas, "coast": coast, "dams": dams, "points": points,
             "boundary": shapely.to_wkb(boundary), "osm_timestamp": "2026-12-01T00:00:00Z"}

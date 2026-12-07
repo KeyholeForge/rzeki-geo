@@ -1,34 +1,77 @@
-id,lat,lon,accuracy_m,expected_mode,expected_names,expected_qid,expected_chain,tests,notes
-rudawka_bielany,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,ciek_miejski;lancuch_latanie_a,odcinek otwarty w1330781799; brak wodowskazu
-rudawka_bielany_slaby_gps,52.28460,20.97079,150,list,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,dokladnosc_100_500_zawsze_lista,ten sam punkt; R=300 m; w R tylko Rudawka -> lista z jedną pozycją + pasek słabego GPS
-rudawka_ujscie,52.29528,20.96815,10,list,Rudawka|Wisła,Q9323686,Rudawka → Wisła → Bałtyk,dwa_cieki_blisko;poligon,"Rudawka 0,2 m (w1330770406); krawędź poligonu Wisły r215712 10,7 m; oś Wisły 129 m"
-rudawka_przepust,52.26857,20.96124,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,pod_ziemia,w1371164405 tunnel=culvert; najbliższy odcinek naziemny (Rudawka canal w273674736) 161 m
-wisla_bulwary,52.24400,21.02600,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,punkt z dokumentu; poligon r2147531 36 m; bezimienny strumień w38710285 98 m; oś Wisły 140 m
-wisla_wawel,50.05390,19.93252,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,bulwar pod Wawelem w poligonie r6080041; bezimienny drain w1353402721 42 m; oś Wisły w34614316 52 m
-potok_sluzewiecki,52.16761,21.02965,10,card,Potok Służewiecki,Q11825406,Potok Służewiecki → Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w182225603; łańcuch z topologii OSM (brak P403 w Wikidata)
-kanal_sobieskiego,52.17428,21.09655,10,card,Kanał Sobieskiego,Q18817188,Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w7991499 (waterway=stream; wikidata=Q18817188)
-rudawka_doplyw_rudawy,50.13943,19.70120,10,card,Rudawka,Q9323685,Rudawka → Rudawa → Wisła → Bałtyk,homonim,w166951178 koło Zabierzowa; inny QID niż Rudawka warszawska
-biala_tarnowska,49.99131,20.96194,10,card,Biała|Biała Tarnowska,Q9170229,Biała → Dunajec → Wisła → Bałtyk,homonim,w846635599 (wikidata=Q9170229); Tarnów
-biala_glucholaska,50.31539,17.37902,10,card,Biała Głuchołaska,Q855904,Biała Głuchołaska → Nysa Kłodzka → Odra → Bałtyk,homonim,w1120976715; Głuchołazy
-nysa_klodzka_otmuchow,50.46148,17.18561,10,card,Nysa Kłodzka,Q1455991,Nysa Kłodzka → Odra → Bałtyk,latanie_zbiornik_b,"w1120644763; 2,3 km poniżej Jez. Otmuchowskiego; 2,2 km powyżej Jez. Nyskiego"
-skawa_wadowice,49.87697,19.51040,10,card,Skawa,Q1253322,Skawa → Wisła → Bałtyk,latanie_zbiornik_b,w691288908 poniżej zapory w Świnnej Porębie (Jez. Mucharskie); Dąbrówka 62 m
-olza_cieszyn,49.74777,18.62896,10,card,Olza|Olše / Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 16 m od granicy; linia w316531789 16 m; Młynówka 56 m
-olza_istebna,49.57276,18.89920,10,card,Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c,w1146884598; Olza dalej płynie przez Czechy
-opawa,49.98079,17.85909,10,card,Opawa|Opava / Opawa|Opava,Q577026,Opawa → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 15 m od granicy; linia w264599752 10 m
-izera,50.85666,15.32931,10,card,Izera,Q582675,Izera → Łaba → Morze Północne,morze_polnocne;rzeka_graniczna,polski brzeg 15 m od granicy; linia w298056519 15 m
-jagniecy_potok,50.85419,15.39617,10,card,Jagnięcy Potok,,Jagnięcy Potok → Izera → Łaba → Morze Północne,morze_polnocne,"w164647078; 2,7 km od granicy; dopływ Izery wg topologii OSM"
-czarna_orawa,49.47987,19.69024,10,card,Czarna Orawa,Q9197887,Czarna Orawa → Orawa → Wag → Dunaj → Morze Czarne,morze_czarne;latanie_zbiornik_b,w1086681864; P403 = Jezioro Orawskie (pomijane)
-strwiaz,49.42960,22.59026,10,card,Strwiąż,Q4443559,Strwiąż → Dniestr → Morze Czarne,morze_czarne,w479359248; Ustrzyki Dolne
-parseta_kolobrzeg,54.17538,15.57070,10,card,Parsęta,Q2071851,Parsęta → Bałtyk,ujscie_do_morza,w357803796 (wikidata=Q2071851); Kanał Drzewny 110 m
-odra_szczecin,53.42771,14.56710,10,card,Odra Zachodnia|Odra,Q1810610|Q552,Odra → Bałtyk,ujscie_do_zalewu,w901625043 przy Wałach Chrobrego; P403 w Wikidata tworzy pętlę (Skośnica); odcinek to side_stream relacji Odry r387605 (bez własnego tagu wikidata) – ciek Odra Q552; „Odra Zachodnia” nie jest inną nazwą całej Odry (odcinek < 10 % długości)
-kanal_elblaski,54.05278,19.50839,10,card,Kanał Elbląski,Q5637,Kanał Elbląski → Elbląg → Bałtyk,ujscie_do_zalewu;latanie_zbiornik_b,w35283008 poniżej pochylni; przez Jez. Drużno do rzeki Elbląg
-warta_poznan,52.40728,16.94593,10,card,Warta,Q201823,Warta → Odra → Bałtyk,duza_rzeka,w473343772; Poznań
-bug_wyszkow,52.59269,21.46402,10,card,Bug,Q156237,Bug → Narew → Wisła → Bałtyk,duza_rzeka,w792129108; Wyszków
-wisla_przekop,54.35524,18.94852,10,card,Wisła,Q548,Wisła → Bałtyk,ujscie_do_morza,w408890760 na Przekopie Wisły
-zulawy_row,54.20271,19.09533,10,card,Rów bez nazwy,,,dalszy_bieg_nieustalony,w347473712; izolowana sieć 9 rowów bez nazwy; najbliższy inny ciek 267 m
-bieszczady_bezimienny,49.14978,22.45674,10,card,dopływ Wetlina,,Wetlina → Solinka → San → Wisła → Bałtyk,bezimienny_doplyw,w436989198 waterway=stream; Wetlina 3 odcinki w dół
-mazowsze_row,51.92413,20.95911,10,card,dopływ Jeziorka,,Jeziorka → Wisła → Bałtyk,bezimienny_doplyw,w1183667585 waterway=ditch; Jeziorka 1 odcinek w dół
-brak_wody,51.08000,23.01000,10,none,Marianka,,,brak_w_promieniu;najblizej,"najbliższy ciek Marianka 2,76 km na NNW (azymut 335°); następny inny ciek dalej o >750 m"
-poza_pl_gorlitz,51.15300,14.97000,10,outside,,,,poza_polska,"Görlitz (DE); 1,77 km od granicy"
-poza_pl_cesky_tesin,49.74600,18.62000,10,outside,,,,poza_polska,"Czeski Cieszyn (CZ); 0,62 km od granicy"
-kanal_brodnowski_dolny,52.45006,20.92706,10,card,Kanał Bródnowski Dolny,,Kanał Bródnowski Dolny → Narew → Wisła → Bałtyk,odcinek_pod_prad,"dolny odcinek r12664114 narysowany w OSM od Narwi w głąb lądu; ujście z reguły „początek przy cieku do morza”"
+id,lat,lon,accuracy_m,expected_mode,expected_names,expected_qid,expected_chain,tests,notes,expected_primary,checks
+rudawka_bielany,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,ciek_miejski;lancuch_latanie_a,odcinek otwarty w1330781799; brak wodowskazu,,
+rudawka_bielany_slaby_gps,52.28460,20.97079,150,list,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,dokladnosc_100_500_zawsze_lista,ten sam punkt; R=300 m; w R tylko Rudawka -> lista z jedną pozycją + pasek słabego GPS,,
+rudawka_ujscie,52.29528,20.96815,10,list,Rudawka|Wisła,Q9323686,Rudawka → Wisła → Bałtyk,dwa_cieki_blisko;poligon,"Rudawka 0,2 m (w1330770406); krawędź poligonu Wisły r215712 10,7 m; oś Wisły 129 m",,
+rudawka_przepust,52.26857,20.96124,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,pod_ziemia,w1371164405 tunnel=culvert; najbliższy odcinek naziemny (Rudawka canal w273674736) 161 m,,
+wisla_bulwary,52.24400,21.02600,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,punkt z dokumentu; poligon r2147531 36 m; bezimienny strumień w38710285 98 m; oś Wisły 140 m,,
+wisla_wawel,50.05390,19.93252,10,card,Wisła,Q548,Wisła → Bałtyk,poligon_wygrywa,bulwar pod Wawelem w poligonie r6080041; bezimienny drain w1353402721 42 m; oś Wisły w34614316 52 m,,
+potok_sluzewiecki,52.16761,21.02965,10,card,Potok Służewiecki,Q11825406,Potok Służewiecki → Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w182225603; łańcuch z topologii OSM (brak P403 w Wikidata),,
+kanal_sobieskiego,52.17428,21.09655,10,card,Kanał Sobieskiego,Q18817188,Kanał Sobieskiego → Wilanówka → Wisła → Bałtyk,lancuch_przez_kanaly,w7991499 (waterway=stream; wikidata=Q18817188),,
+rudawka_doplyw_rudawy,50.13943,19.70120,10,card,Rudawka,Q9323685,Rudawka → Rudawa → Wisła → Bałtyk,homonim,w166951178 koło Zabierzowa; inny QID niż Rudawka warszawska,,
+biala_tarnowska,49.99131,20.96194,10,card,Biała|Biała Tarnowska,Q9170229,Biała → Dunajec → Wisła → Bałtyk,homonim,w846635599 (wikidata=Q9170229); Tarnów,,
+biala_glucholaska,50.31539,17.37902,10,card,Biała Głuchołaska,Q855904,Biała Głuchołaska → Nysa Kłodzka → Odra → Bałtyk,homonim,w1120976715; Głuchołazy,,
+nysa_klodzka_otmuchow,50.46148,17.18561,10,card,Nysa Kłodzka,Q1455991,Nysa Kłodzka → Odra → Bałtyk,latanie_zbiornik_b,"w1120644763; 2,3 km poniżej Jez. Otmuchowskiego; 2,2 km powyżej Jez. Nyskiego",,
+skawa_wadowice,49.87697,19.51040,10,card,Skawa,Q1253322,Skawa → Wisła → Bałtyk,latanie_zbiornik_b,w691288908 poniżej zapory w Świnnej Porębie (Jez. Mucharskie); Dąbrówka 62 m,,
+olza_cieszyn,49.74777,18.62896,10,card,Olza|Olše / Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 16 m od granicy; linia w316531789 16 m; Młynówka 56 m,,
+olza_istebna,49.57276,18.89920,10,card,Olza,Q1331973,Olza → Odra → Bałtyk,odcinek_za_granica_c,w1146884598; Olza dalej płynie przez Czechy,,
+opawa,49.98079,17.85909,10,card,Opawa|Opava / Opawa|Opava,Q577026,Opawa → Odra → Bałtyk,odcinek_za_granica_c;rzeka_graniczna,polski brzeg 15 m od granicy; linia w264599752 10 m,,
+izera,50.85666,15.32931,10,card,Izera,Q582675,Izera → Łaba → Morze Północne,morze_polnocne;rzeka_graniczna,polski brzeg 15 m od granicy; linia w298056519 15 m,,
+jagniecy_potok,50.85419,15.39617,10,card,Jagnięcy Potok,,Jagnięcy Potok → Izera → Łaba → Morze Północne,morze_polnocne,"w164647078; 2,7 km od granicy; dopływ Izery wg topologii OSM",,
+czarna_orawa,49.47987,19.69024,10,card,Czarna Orawa,Q9197887,Czarna Orawa → Orawa → Wag → Dunaj → Morze Czarne,morze_czarne;latanie_zbiornik_b,w1086681864; P403 = Jezioro Orawskie (pomijane),,
+strwiaz,49.42960,22.59026,10,card,Strwiąż,Q4443559,Strwiąż → Dniestr → Morze Czarne,morze_czarne,w479359248; Ustrzyki Dolne,,
+parseta_kolobrzeg,54.17538,15.57070,10,card,Parsęta,Q2071851,Parsęta → Bałtyk,ujscie_do_morza,w357803796 (wikidata=Q2071851); Kanał Drzewny 110 m,,
+odra_szczecin,53.42771,14.56710,10,card,Odra Zachodnia|Odra,Q1810610|Q552,Odra → Bałtyk,ujscie_do_zalewu,w901625043 przy Wałach Chrobrego; P403 w Wikidata tworzy pętlę (Skośnica); odcinek to side_stream relacji Odry r387605 (bez własnego tagu wikidata) – ciek Odra Q552; „Odra Zachodnia” nie jest inną nazwą całej Odry (odcinek < 10 % długości),,
+kanal_elblaski,54.05278,19.50839,10,card,Kanał Elbląski,Q5637,Kanał Elbląski → Elbląg → Bałtyk,ujscie_do_zalewu;latanie_zbiornik_b,w35283008 poniżej pochylni; przez Jez. Drużno do rzeki Elbląg,,
+warta_poznan,52.40728,16.94593,10,card,Warta,Q201823,Warta → Odra → Bałtyk,duza_rzeka,w473343772; Poznań,,
+bug_wyszkow,52.59269,21.46402,10,card,Bug,Q156237,Bug → Narew → Wisła → Bałtyk,duza_rzeka,w792129108; Wyszków,,
+wisla_przekop,54.35524,18.94852,10,card,Wisła,Q548,Wisła → Bałtyk,ujscie_do_morza,w408890760 na Przekopie Wisły,,
+zulawy_row,54.20271,19.09533,10,card,Rów bez nazwy,,,dalszy_bieg_nieustalony,w347473712; izolowana sieć 9 rowów bez nazwy; najbliższy inny ciek 267 m,,
+bieszczady_bezimienny,49.14978,22.45674,10,card,dopływ Wetlina,,Wetlina → Solinka → San → Wisła → Bałtyk,bezimienny_doplyw,w436989198 waterway=stream; Wetlina 3 odcinki w dół,,
+mazowsze_row,51.92413,20.95911,10,card,dopływ Jeziorka,,Jeziorka → Wisła → Bałtyk,bezimienny_doplyw,w1183667585 waterway=ditch; Jeziorka 1 odcinek w dół,,
+brak_wody,51.08000,23.01000,10,none,Marianka,,,brak_w_promieniu;najblizej,"najbliższy ciek Marianka 2,76 km na NNW (azymut 335°); następny inny ciek dalej o >750 m",,
+poza_pl_gorlitz,51.15300,14.97000,10,outside,,,,poza_polska,"Görlitz (DE); 1,77 km od granicy",,
+poza_pl_cesky_tesin,49.74600,18.62000,10,outside,,,,poza_polska,"Czeski Cieszyn (CZ); 0,62 km od granicy",,
+kanal_brodnowski_dolny,52.45006,20.92706,10,card,Kanał Bródnowski Dolny,,Kanał Bródnowski Dolny → Narew → Wisła → Bałtyk,odcinek_pod_prad,dolny odcinek r12664114 narysowany w OSM od Narwi w głąb lądu; ujście z reguły „początek przy cieku do morza”,,
+jeziorko_kamionkowskie,52.24510,21.05468,10,,,,,jezioro;woda_pierwsza,"OSM „Jeziorko” (Q11726402), Park Skaryszewski; Kanał Wystawowy 7 m na liście kandydatów",water,water.qid=Q11726402; water.kind=lake; water.inside=1; cands~Kanał Wystawowy
+szukaj_jezioro_kamionkowskie,,,,search:waters,Jezioro Kamionkowskie,,,wyszukiwarka;homonim,dwa wyniki: Jeziorko (Warszawa) i Jezioro Kamionkowskie pod Toruniem (Q11734622),,items.key~Q11734622; items.key~Q11726402
+sniardwy_srodek,53.75583,21.72042,10,,,,,jezioro;wodowskaz;lancuch,środek Śniardw; dziś none bez „najbliżej”,water,water=Śniardwy; water.kind=lake; water.inside=1; water.stations>=1; water.sea=baltic; water.chain~Wisła
+zalew_zegrzynski,52.49127,21.07219,10,,,,,zbiornik_zaporowy;zapora;przeplyw,"dziś „Narew, 56 m”; zapora: nazwa „Elektrownia Wodna Dębe” nie przechodzi filtra; rzeka z topologii (nie Bug z P201)",water,water=Zalew Zegrzyński; water.kind=dam_reservoir; water.through~Narew; water.dam.name=null; water.dam.qid=Q1272590; water.dam.year=1963; water.dam.river=Narew
+zalew_wloclawski,52.59508,19.46753,10,,,,,zbiornik_zaporowy;zapora,"dziś none; zapora z geometrii, rok tylko z plwiki",water,water=Zalew Włocławski; water.kind=dam_reservoir; water.dam.name=Zapora Włocławek; water.dam.year=1970; water.dam.river=Wisła; water.dam.source=geom
+jezioro_czorsztynskie,49.44352,20.26266,10,,,,,zapora_glowna;lake_p31,"water=lake z P31 Q131681; zapora główna Niedzica, nie boczna Frydman",water,water=Jezioro Czorsztyńskie; water.kind=dam_reservoir; water.dam.name=Zapora Niedzica; water.dam.qid=Q28674962; water.dam.year=1997; water.dam.height_m=56; water.dam.river=Dunajec
+staw_poludniowy_dolny,52.21395,21.03565,10,,,,,staw;przeplyw,"Łazienki; dziś „Rów Piaseczyński, 3 m”",water,water=Staw Południowy Dolny; water.kind=pond; water.through~Rów Piaseczyński
+glinianki_szczesliwickie,52.20504,20.96191,10,,,,,wyrobisko_z_nazwy,dziś none; rodzaj „zalane wyrobisko” z nazwy (D4),water,water=Glinianki Szczęśliwickie; water.kind=quarry
+zalew_szczecinski,53.72985,14.44278,10,,,,,zalew,"natural=water + water=lagoon; część morska (wodowskaz Trzebież, połączenia z morzem) – etap 1b",water,water=Zalew Szczeciński; water.kind=lagoon; water.inside=1
+morskie_oko,49.19738,20.07072,10,,,,,jezioro;odplyw,Q163246; odpływ Rybi Potok,water,water.qid=Q163246; water.kind=lake; water.outflow=Rybi Potok
+szukaj_morskie_oko,,,,search:waters,Morskie Oko,,,wyszukiwarka;homonim,"Tatry pierwsze (największe), pozostałe „Morskie Oka” rozróżnia odpływ",,first.key=Q163246; total>=2
+lacha_wislana,51.40961,21.96388,10,,,,,starorzecze,"water=oxbow – dziś „Bezimienny ciek, 0 m”",water,water.kind=oxbow; water.inside=1
+rudawka_bez_zmian,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,bez_regresji,jak rudawka_bielany; bez wód i punktów,course,nowater; points<=0
+zalew_solinski,49.34311,22.52082,10,,,,,zapora;wikidata_p4792,jedyna jawna relacja P4792,water,water.kind=dam_reservoir; water.dam.name=Zapora w Solinie; water.dam.qid=Q7558147; water.dam.year=1968; water.dam.height_m=82; water.dam.river=San; water.dam.source=wikidata
+jezioro_myczkowskie,49.41314,22.44078,10,,,,,zapora_przy_doplywie_odrzucona,Zapora w Solinie dotyka jeziora przy dopływie – nie jego zapora,water,water.dam.name=Zapora wodna Myczkowce; water.dam.name!=Zapora w Solinie
+jezioro_dobczyckie,49.87097,20.06377,10,,,,,zapora_bez_nazwy,bezimienna zapora z rokiem i wysokością (plwiki),water,water.dam.name=null; water.dam.year=1986; water.dam.height_m=30; water.dam.river=Raba
+jeziorsko,51.79380,18.66639,10,,,,,zapora_minimalna,wariant minimalny,water,water.dam.name=null; water.dam.year=null; water.dam.river=Warta
+jezioro_zywieckie,49.72175,19.19712,10,,,,,zapora;rok_wikidata,"nazwa z OSM, rok z Wikidata zbiornika",water,water.dam.name=Zapora Tresna; water.dam.year=1966; water.dam.river=Soła
+jezioro_otmuchowskie,50.46535,17.11986,10,,,,,brak_zapory;p31,zapory nie przy wyjściu odpływu → brak sekcji; rodzaj z Wikidata,water,nodam; water.kind=dam_reservoir; water.year=1933
+jezioro_turawskie,50.72521,18.11539,10,,,,,zly_qid_zapory,QID zapory w OSM = QID zbiornika – pominięty,water,water.dam.name=Zapora Turawa; water.dam.qid=null
+staw_siemien,51.62309,22.78409,10,,,,,negatyw;grobla,staw rybny z bezimienną zaporą i jazami – bez zapory,water,nodam; water.kind!=dam_reservoir
+jaz_szczytniki,51.10512,17.06748,10,,,,,negatyw;jaz,"waterway=weir na Odrze – bez zmian, bez wody z zaporą",,nodam; cand~Odra
+wykapy_czarnej_wiselki,49.60571,19.00352,10,,,,,zrodlo;poczatek,n2836791822; karta Wisły bez source,course,point=Wykapy Czarnej Wisełki; point.role=source; point.course=Czarna Wisełka; course[Q11017177].source=Wykapy Czarnej Wisełki; course[Q548].source=null
+wodospad_kamienczyka,50.81356,15.49667,10,,,,,wodospad;wstep;zdjecie,"Q139934; ciek bez artykułu, wodospad ma wstęp i zdjęcie",,point=Wodospad Kamieńczyka; point.kind=waterfall; point.height_m=27; point.height_source=wikidata; point.summary!=null; point.image!=null; cand.points~Wodospad Kamieńczyka
+wodospad_szklarki,50.82959,15.55487,10,,,,,wodospad;wysokosc_wikidata,Q3866644,,point=Wodospad Szklarki; point.height_m=13.3; point.height_source=wikidata
+siklawa,49.21416,20.04396,10,,,,,wodospad;wysokosc_osm,Wielka Siklawa Q3507405,,point.kind=waterfall; point.height_m=70; point.height_source=osm; cand.points_total>=5
+wodogrzmoty_posredni,49.23423,20.08702,10,,,,,scalanie,3 węzły → jeden punkt Q3489999,,point.key=Q3489999; point=Wodogrzmoty Mickiewicza
+wodogrzmoty_nizni,49.23438,20.08771,10,list,Roztoka|Wodogrzmoty Mickiewicza,,,scalanie;lista,"lista bez zmian, nad nią „Jesteś przy”",,point.key=Q3489999
+bialka_slowacja,49.17797,20.11628,10,outside,,,,poza_polska,początek Białki (SK),,nopoint
+bialka_polana,49.24086,20.10061,10,,,,,brak_zrodla,początek Białki poza Polską,,cand=Białka; cand.source=null; nopoint
+zrodlo_pilicy,50.45349,19.64031,10,,,,,zrodlo;poczatek,wiersz „Początek” na karcie Pilicy,,point.role=source; point.course=Pilica; cand.source!=null
+olczyskie_wywierzysko,49.26714,20.00210,10,,,,,zrodlo;wywierzysko;wstep,Q9380518,,point.role=source; point.qid=Q9380518; point.summary!=null
+zrodlo_bez_nazwy_barania,49.62678,18.99603,10,,,,,zrodlo_bez_nazwy,bez karty i wyszukiwarki,,point.name=null; point.key=null; point.role=source; point.course.tributary_of=Potok Roztoczny
+kaskady_rodla,49.62006,18.98588,10,,,,,wodospad;lista_na_cieku,Q11736738,,point.kind=waterfall; point.qid=Q11736738; cand.points_total>=10
+wodospad_wilczki,50.22899,16.76063,10,,,,,wodospad;wysokosc_osm,Q124619260,,point.kind=waterfall; point.height_m=22; point.height_source=osm
+wodozbior_wisly,52.29659,20.96176,10,,,,,negatyw;ujecie,"natural=spring, ujęcie (R4, bez QID)",,nopoint; points!~Wodozbiór Wisły
+zrodlo_polnocne,52.21795,21.03064,10,,,,,negatyw;odsiew,"tourism=artwork, historic=yes",,nopoint; points!~Źródło Północne
+cerkiew_jawor,49.41979,21.16771,10,,,,,negatyw;odsiew;qid_klasa,natural=spring + amenity=place_of_worship,,nopoint
+teznia_warszawa,52.28449,21.02231,10,,,,,negatyw;r4,1326 m od cieku,,nopoint
+kaskada_warszawa,52.22037,21.02583,10,,,,,graniczny,natural=spring + waterway=waterfall,,points.kind!~spring
+zrodlo_sw_jozefa,50.16188,19.63282,10,,,,,zrodlo_near;r3_qid,"Q9397088, 9 m od Eliaszówki",,point.role=near; point.course=Eliaszówka
+szukaj_wodogrzmoty,,,,search:points,Wodogrzmoty,,,wyszukiwarka,wodospad pierwszy,,first.key=Q3489999
+szukaj_kamienczyk,,,,search:points,Kamieńczyk,,,wyszukiwarka,Wodospad Kamieńczyka,,items~Wodospad Kamieńczyka
