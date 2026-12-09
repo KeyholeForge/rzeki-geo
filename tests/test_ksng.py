@@ -50,3 +50,63 @@ def test_names_and_recipients():
     assert ksng.lev(ksng.fold("Jaworów"), ksng.fold("Jaworow")) == 0
     assert ksng.lev("nareśl", "nereśl") == 1
     assert ksng.strip_generic("Jezioro Berlińskie") == "berlińskie"
+
+
+def test_genitive():
+    g = ksng.genitive
+    assert g("Białka", "-i") == "Białki"
+    assert g("Astrabiec", "-bca") == "Astrabca"
+    assert g("Abramów", "-owa") == "Abramowa"
+    assert g("Bóbr", "-bru") == "Bobru"
+    assert g("Narew", "-rwi") == "Narwi"
+    assert g("Rów", "-u") == "Rowu"
+    assert g("Sołokija", "-ii") == "Sołokii"
+    assert g("Kamienna", "-ej") == "Kamiennej"
+    assert g("Białoborski, Kanał", "-ego, -u") == "Kanału Białoborskiego"
+    assert g("Opaczewski, Rów", "-ego, Rowu") == "Rowu Opaczewskiego"
+    assert g("Ambrowski Potok", "-ego -u") == "Ambrowskiego Potoku"
+    assert g("Babia Ława", "-ej -y") == "Babiej Ławy"
+    assert g("Aniołowo, Potok", "Aniołowo, -u") == "Potoku Aniołowo"
+    assert g("Biały Dunajec", "-ego -jca") == "Białego Dunajca"
+    assert g("Aleksandrowska, Struga", "-ej, -i") == "Strugi Aleksandrowskiej"
+    rows = ksng.parse_text(P1, standing=False)
+    assert [r["dopelniacz"] for r in rows] == ["Strugi Aleksandrowskiej", "Babięckiej Strugi",
+                                               "Kanału Białoborskiego"]
+
+
+def _row(nazwa, rec, lat, lon, dop=""):
+    return {"nazwa": nazwa, "nazwa_wykaz": nazwa, "dopelniacz": dop, "rodzaj": "rzeka", "recypient": rec,
+            "lat": lat, "lon": lon, "uwagi": ""}
+
+
+def test_name_dict_and_checks():
+    import sqlite3
+    import numpy as np
+    import shapely
+    rows = [_row("Nereśl", "Narew", 53.2, 22.75, "Nereśli"), _row("Narew", "Wisła", 53.0, 22.0, "Narwi"),
+            _row("Pleśnianka", "Narew", 53.3, 22.8, "Pleśnianki"), _row("Lipka", "Nereśl", 53.25, 22.7, "Lipki")]
+    nd = ksng.NameDict(rows, [{"nazwa": "Jezioro Białe", "nazwa_wykaz": "Białe, Jezioro",
+                               "dopelniacz": "Jeziora Białego"}])
+    assert nd.flag("Białe Jezioro") == "" and nd.flag("Jezioro Białe") == "w_ksng_gdzie_indziej"
+    assert nd.flag("Narwi") == "dopelniacz"
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE course(id INTEGER PRIMARY KEY, key TEXT, name TEXT, mouth_id INTEGER)")
+    con.executemany("INSERT INTO course VALUES (?,?,?,?)", [
+        (1, "p1", "Narew", -1), (2, "p2", "Nareśl", 3), (3, None, None, 1),   # przez bezimienny odcinek
+        (4, "p4", "Pleśnianki", 1), (5, "p5", "Lipka", 2), (6, "p6", "Hořec", 1)])
+    tf = ksng._to_xy()
+    geoms, by_owner = [], {}
+    for cid, (lat, lon) in {1: (53.0, 22.0), 2: (53.2, 22.75), 3: (53.1, 22.3), 4: (53.3, 22.8),
+                            5: (53.25, 22.7), 6: (53.2, 22.75)}.items():
+        x, y = tf.transform(lon, lat)
+        by_owner[cid] = [len(geoms)]
+        geoms.append(shapely.linestrings([[x, y], [x + 100, y + 100]]))
+    out = ksng._name_checks(con, rows, nd, np.array(geoms, dtype=object), by_owner, tf)
+    got = {(r["wynik"], r["nazwa_u_nas"], r["nazwa"], r["dowod"]) for r in out}
+    assert got == {("literowka", "Nareśl", "Nereśl", "łańcuch: Narew"),
+                   ("dopelniacz", "Pleśnianki", "Pleśnianka", "dopełniacz: Pleśnianki")}
+    # dowód w dopływach: Lipka (z wykazu wpada do Nereśli) wpada u nas do „Nareśl”
+    con.execute("UPDATE course SET mouth_id=NULL WHERE id=3")
+    out = ksng._name_checks(con, rows, ksng.NameDict(rows), np.array(geoms, dtype=object), by_owner, tf)
+    assert [(r["wynik"], r["dowod"]) for r in out if r["nazwa_u_nas"] == "Nareśl"] == [("literowka", "dopływy: Lipka")]
+    assert ksng.polish_only("Nereśl") and not ksng.polish_only("Hořec")

@@ -185,11 +185,18 @@ i zapisuje listy do przejrzenia (nic nie zmienia w bazie; przy konflikcie z PRNG
   bez polskich liter – literówka albo wariant), `recypient_dalej` (recypient dalej w łańcuchu), `inny_recypient`,
   `brak_ujscia_u_nas`, `nazwa_prawie` (w pobliżu ciek o podobnej nazwie – możliwa literówka w OSM, jak
   Nareśl/Nereśl), `brak_dopasowania` (z najbliższym nazwanym ciekiem); kolumna `odcinki_brak` – nazwy odcinków
-  z uwag (gb./śrb./db.), których nie ma u nas w obrębie cieku ± 1 km;
+  z uwag (gb./śrb./db.), których nie ma u nas w obrębie cieku ± 1 km. Dodatkowo nazwy naszych cieków **spoza
+  słownika KSNG** (mianowniki obu wykazów w obu szykach + dopełniacze; pomijane nazwy z literami spoza polskiego
+  alfabetu, np. czeskie przy granicy): `literowka` (różnica 1 znak, przy ≥ 7 literach do 2 znaków; pozycja
+  z wykazu ≤ 2 km od cieku i dowód w kolumnie `dowod` – `łańcuch:` recypient z wykazu jest u nas następnym
+  nazwanym ciekiem w dół, `dopływy:` cieki, które według wykazu wpadają do tej nazwy, wpadają u nas do tego
+  cieku) i `dopelniacz` (nazwa jest dopełniaczem nazwy z wykazu, np. „Pleśnianki” zamiast „Pleśnianka”).
+  Kolumna `znacznik` przy `nazwa_prawie`: `w_ksng_gdzie_indziej` (nasza nazwa to inny ciek z wykazu – raczej
+  nie literówka) albo `dopelniacz`;
 - `out/ksng/wody_stojace-<wersja>.csv` – **nazwy wód stojących** (#9): woda zawierająca punkt z wykazu albo
   najbliższa ≤ 200 m (pierwszeństwo ma woda o pasującej nazwie). Kategorie: `zgodna` (nazwa, inna nazwa albo bez
   członu rodzajowego), `prawie` (≤ 2 znaki), `inna_nazwa`, `u_nas_bez_nazwy`, `brak_wody_u_nas`, `inny_rodzaj`
-  (nazwa zgodna, rodzaj z wykazu nie pasuje do naszego `kind`).
+  (nazwa zgodna, rodzaj z wykazu nie pasuje do naszego `kind`); `znacznik` przy `prawie` – jak wyżej.
 
 Potwierdzone literówki trafiają do `data/name_overrides.csv` i do poprawki w OSM – nigdy automatycznie.
 

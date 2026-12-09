@@ -9,10 +9,12 @@ CC BY-SA 4.0, a wykaz jest materiałem urzędowym. Te pliki (utwór zależny) s�
 
 | Plik | Pozycje | Kolumny |
 |---|---|---|
-| `wody_plynace.csv` | 8100 (bez źródeł i wodospadów) | `nazwa` (zwykły szyk), `nazwa_wykaz` (szyk z wykazu: „Białoborski, Kanał”), `rodzaj`, `recypient`, `lat`, `lon` (ujście), `uwagi` (m.in. nazwy odcinków gb./śrb./db.) |
-| `wody_stojace.csv` | 7605 | `nazwa`, `nazwa_wykaz`, `rodzaj`, `jednostka` (gmina, powiat, województwo – kolumny sklejone), `lat`, `lon`, `uwagi` |
+| `wody_plynace.csv` | 8100 (bez źródeł i wodospadów) | `nazwa` (zwykły szyk), `nazwa_wykaz` (szyk z wykazu: „Białoborski, Kanał”), `koncowka` (końcówka dopełniacza z wykazu: „-ego, -u”), `dopelniacz` (pełna forma wyliczona z końcówki: „Kanału Białoborskiego”), `rodzaj`, `recypient`, `lat`, `lon` (ujście), `uwagi` (m.in. nazwy odcinków gb./śrb./db.) |
+| `wody_stojace.csv` | 7605 | `nazwa`, `nazwa_wykaz`, `koncowka`, `dopelniacz`, `rodzaj`, `jednostka` (gmina, powiat, województwo – kolumny sklejone), `lat`, `lon`, `uwagi` |
 
 Wykaz służy tylko do kontroli (`rzeki-geo ksng-report`): nic z niego nie trafia do bazy ani do aplikacji. Stan
 z 2006 r.; przy rozbieżności z PRNG wygrywa PRNG. Znane niedokładności parsowania: kolumna `jednostka` łączy
 łamane wiersze bez podziału na gminę i powiat; w dwóch wierszach wykazu zamienione są kolumny współrzędnych
-(poprawiane przy parsowaniu).
+(poprawiane przy parsowaniu). `dopelniacz` jest wyliczany regułami (zamiana końcowej samogłoski, końcówka
+nadpisująca końcówkę wyrazu – Astrabiec -bca, ó→o – Rów → Rowu, -iego/-iej po k/g); nietypowe formy mogą wyjść
+źle – do kontroli wystarcza.
