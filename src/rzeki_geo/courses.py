@@ -711,7 +711,8 @@ def chain(courses: list[Course], cid: int, limit: int = 200) -> tuple[list[int],
 
 
 def assign_keys(courses: list[Course], net: Network) -> None:
-    """Stabilny klucz: QID → ``r<relacja>`` → ``w<najmniejszy id odcinka>`` (nazwane) → NULL (bezimienne)."""
+    """Stabilny klucz: QID → ``r<relacja>`` → ``w<najmniejszy id odcinka OSM>`` (nazwane) → dla cieków z samych
+    rowów BDOT10k ``p<PRNG>`` → ``b<najmniejszy LOKALNYID>`` → NULL (bezimienne)."""
     used: set[str] = set()
     order = sorted(courses, key=lambda c: -c.length_m)
     for c in order:
@@ -726,10 +727,13 @@ def assign_keys(courses: list[Course], net: Network) -> None:
             ids = net.way_id[c.ways]
             if (ids > 0).any():   # najmniejszy id odcinka OSM – rowy z BDOT10k (ujemne id) pomijamy
                 cands.append(f"w{int(ids[ids > 0].min())}")
-            else:   # tylko rowy z BDOT10k (ujemne id): klucz z identyfikatora PRNG, inaczej brak (#7)
+            else:   # tylko rowy z BDOT10k (ujemne id): klucz z PRNG, inaczej z najmniejszego LOKALNYID (#7)
                 prng = sorted({net.tags[w].get("bdot:prng") for w in c.ways} - {None})
                 if prng:
                     cands.append(f"p{prng[0]}")
+                lids = sorted({net.tags[w].get("bdot:id") for w in c.ways} - {None})
+                if lids:
+                    cands.append("b" + lids[0].replace("-", "").lower())
         c.key = next((k for k in cands if k not in used), None)
         if c.key:
             used.add(c.key)

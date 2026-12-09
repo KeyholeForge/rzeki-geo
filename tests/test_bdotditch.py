@@ -87,16 +87,20 @@ def test_attribution_for_bdot_geometry():
 
 
 def test_keys_ignore_bdot_way_ids():
-    """Ciek z odcinków OSM i rowów BDOT ma klucz z najmniejszego id OSM; sam BDOT – z PRNG albo bez klucza."""
+    """Ciek z odcinków OSM i rowów BDOT ma klucz z najmniejszego id OSM; sam BDOT – z PRNG, z LOKALNYID albo bez klucza."""
     from rzeki_geo.courses import Course, assign_keys
     net = Network.build([
         W(7, [1, 2], [(0, 0), (0, 100)], waterway="stream", name="Struga"),
         W(-3, [2, 3], [(0, 100), (0, 200)], waterway="ditch", source=BDOT_SOURCE, name="Struga"),
         W(-4, [4, 5], [(500, 0), (500, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów P",
           **{"bdot:prng": "123"}),
-        W(-5, [6, 7], [(900, 0), (900, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów X"),
+        W(-5, [6, 7], [(900, 0), (900, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów X",
+          **{"bdot:id": "272D6AB2-0CEA-9B0E-E053-CC2BA8C0B5EA"}),
+        W(-6, [7, 8], [(900, 100), (900, 200)], waterway="ditch", source=BDOT_SOURCE, name="Rów X",
+          **{"bdot:id": "272D6AB2-0CE9-9B0E-E053-CC2BA8C0B5EA"}),
+        W(-7, [9, 10], [(1300, 0), (1300, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów Y"),
     ])
     cs = [Course(0, [0, 1], "Struga", "stream", length_m=200), Course(1, [2], "Rów P", "ditch", length_m=100),
-          Course(2, [3], "Rów X", "ditch", length_m=90)]
+          Course(2, [3, 4], "Rów X", "ditch", length_m=90), Course(3, [5], "Rów Y", "ditch", length_m=80)]
     assign_keys(cs, net)
-    assert [c.key for c in cs] == ["w7", "p123", None]
+    assert [c.key for c in cs] == ["w7", "p123", "b272d6ab20ce99b0ee053cc2ba8c0b5ea", None]
