@@ -50,8 +50,9 @@ def measure(net: Network, courses: list[Course], course_of: np.ndarray, inside: 
     sea_w = to_sea[course_of]
     trib_w = trib[course_of]
     res: dict = defaultdict(dict)
+    osm = ~net.bdot
     for kind in ("river", "stream", "canal", "ditch", "drain"):
-        m = np.array([k == kind for k in net.kind]) & inside
+        m = np.array([k == kind for k in net.kind]) & inside & osm
         for label, mask in (("named", m & named), ("unnamed", m & ~named)):
             tot = float(net.length[mask].sum())
             res[f"{label}_{kind}"] = {
@@ -59,6 +60,14 @@ def measure(net: Network, courses: list[Course], course_of: np.ndarray, inside: 
                 "to_sea_pct": round(100 * float(net.length[mask & sea_w].sum()) / tot, 2) if tot else None,
                 "tributary_pct": round(100 * float(net.length[mask & trib_w].sum()) / tot, 2) if tot else None,
             }
+    m = net.bdot & inside   # rowy z BDOT10k osobno – nie zmieniają miar i progów OSM (#7)
+    tot = float(net.length[m].sum())
+    if tot:
+        res["bdot_ditch"] = {
+            "km": round(tot / 1000, 1),
+            "to_sea_pct": round(100 * float(net.length[m & sea_w].sum()) / tot, 2),
+            "tributary_pct": round(100 * float(net.length[m & trib_w].sum()) / tot, 2),
+        }
     return dict(res)
 
 
@@ -70,7 +79,9 @@ def format_quality(q: dict) -> list[str]:
               ("unnamed_stream", "tributary_pct", THRESHOLDS["unnamed_stream"], "bezimienne strumienie z „dopływ X”"),
               ("unnamed_ditch", "tributary_pct", None, "rowy bez nazwy z „dopływ X”"),
               ("unnamed_drain", "tributary_pct", None, "rowy odwadniające bez nazwy z „dopływ X”"),
-              ("unnamed_stream", "to_sea_pct", None, "bezimienne strumienie → morze")]
+              ("unnamed_stream", "to_sea_pct", None, "bezimienne strumienie → morze"),
+              ("bdot_ditch", "tributary_pct", None, "rowy z BDOT10k z „dopływ X”"),
+              ("bdot_ditch", "to_sea_pct", None, "rowy z BDOT10k → morze")]
     for key, field, thr, label in checks:
         v = q.get(key, {}).get(field)
         km = q.get(key, {}).get("km")

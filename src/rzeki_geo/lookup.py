@@ -350,7 +350,8 @@ class GeoDB:
         self.attribution = self.meta.get("attribution")
         self.attribution_bdot = self.meta.get("attribution_bdot") or ""
         cols = {r[1] for r in con.execute("PRAGMA table_info(course)")}
-        self._cols = _COURSE_COLS + (", mphp_id" if "mphp_id" in cols else "")
+        self._cols = _COURSE_COLS + (", mphp_id" if "mphp_id" in cols else ", NULL") + \
+            (", geom_source" if "geom_source" in cols else ", NULL")
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
         self._has_image = "image" in tables
         self.schema_version = int(self.meta.get("schema_version") or 1)
@@ -397,7 +398,7 @@ class GeoDB:
             return None
         row = {"id": r[0], "key": r[1], "name": r[2], "alt_names": json.loads(r[3]) if r[3] else [],
                "kind": r[4], "mouth_id": r[5], "qid": r[6], "plwiki_title": r[7], "length_km": r[8],
-               "name_source": r[9], "mouth_source": r[10], "mphp_id": r[11] if len(r) > 11 else None}
+               "name_source": r[9], "mouth_source": r[10], "mphp_id": r[11], "geom_source": r[12]}
         with self._lock:
             self._cache[cid] = row
             if len(self._cache) > self._cache_max:
@@ -461,13 +462,13 @@ class GeoDB:
 
     def attribution_for(self, course_ids, obj=None) -> str:
         """Podpis odpowiedzi: OSM zawsze, GUGiK (BDOT10k, PRNG), gdy któryś ciek albo woda (``obj``) ma nazwę
-        z BDOT10k."""
+        z BDOT10k albo ciek ma geometrię z rowów BDOT10k (``geom_source``)."""
         if self.attribution_bdot:
             if obj is not None and _has_bdot_name(obj):
                 return f"{self.attribution} {self.attribution_bdot}."
             for cid in course_ids:
                 row = self._course_row(cid)
-                if row and row["name_source"] in BDOT_SOURCES:
+                if row and (row["name_source"] in BDOT_SOURCES or row["geom_source"] in BDOT_SOURCES):
                     return f"{self.attribution} {self.attribution_bdot}."
         return self.attribution
 

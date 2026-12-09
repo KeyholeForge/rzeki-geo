@@ -72,8 +72,12 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
     if rev:
         out(f"Odcinki pod prąd (ujście z reguły „początek przy cieku do morza”; do poprawy kierunku w OSM): {len(rev)}")
         for r in sorted(rev, key=lambda r: r["name"]):
-            out(f"  {r['name']} → {r['target_name'] or '(bez nazwy)'}: https://www.openstreetmap.org/way/{r['way_id']}"
-                f"  ({r['lat']}, {r['lon']})")
+            where = (f"https://www.openstreetmap.org/way/{r['way_id']}" if r["way_id"] > 0
+                     else "rów z BDOT10k (kierunek z sieci)")
+            out(f"  {r['name']} → {r['target_name'] or '(bez nazwy)'}: {where}  ({r['lat']}, {r['lon']})")
+    bd = etl.get("bdot_ditches")
+    if bd:
+        out(f"Rowy z BDOT10k (OT_SWRM_L): {json.dumps(bd, ensure_ascii=False)}")
     enr = etl.get("enrichers") or {}
     for k, v in enr.items():
         out(f"  {k}: {json.dumps(v, ensure_ascii=False)}")

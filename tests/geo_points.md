@@ -74,7 +74,7 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
 | zulawy_row | w347473712 (`ditch`, bez nazwy), 0,1 m | rowy 43–45 m należą do tej samej sieci; najbliższy ciek spoza niej 267 m | 9 rowów bez nazwy, sieć nie łączy się z niczym (składowa spójna bez nazwanego cieku) → nieustalony |
 | bieszczady_bezimienny | w436989198 (`stream`), 0,3 m | inny bezimienny strumień 50 m | OSM: po 3 odcinkach Wetlina (w128363672); P403 Wetlina Q9372225 → Solinka → (Jez. Solińskie) → San → Wisła |
 | mazowsze_row | w1183667585 (`ditch`), 0,3 m | – | OSM: po 1 odcinku Jeziorka (w360169791); P403 Q11726055 → Wisła |
-| brak_wody | teren otwarty w Lubelskiem (Wyżyna Lubelska) | najbliższy ciek: Marianka w363351032 – 2,76 km, azymut 335° (NNW); najbliższa woda stojąca 2,88 km; kolejny inny ciek dalej o > 750 m | – |
+| brak_wody | teren otwarty w Lubelskiem (Wyżyna Lubelska) | najbliższy ciek: Marianka w363351032 – 2,76 km, azymut 335° (NNW); najbliższa woda stojąca 2,88 km; od rowów BDOT10k (#7, 2026-12-09) najbliżej jest rów bez nazwy 1,58 km na SW | – |
 | poza_pl_gorlitz | Görlitz (DE), 1,77 km od granicy | – | – |
 | poza_pl_cesky_tesin | Czeski Cieszyn (CZ), 0,62 km od granicy; Olza 0,3 km | – | – |
 | kanal_brodnowski_dolny | relacja r12664114, 0 m (dolny odcinek) | – | reguła „odcinek pod prąd”: dolny bieg narysowany od Narwi (52.4899, 20.9123) w głąb lądu; początek cieku na Narwi → ujście Narew |
@@ -95,3 +95,5 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
   nazwy (73 m) i staw bez nazwy (28 m). Na górze ma być karta zalewu, rów zostaje na liście.
 - **duza_woda_rudawka:** kontrola reguły (c) – nazwany ciek bez dużej wody w pobliżu dalej daje kartę cieku.
 - **neresl_gorny_bieg:** górny bieg Nereśli ma w OSM nazwę „Nareśl” (17 linii koło Moniek). KSNG (t. I, cz. 1) zna tylko Nereśl, a jej dopływy Nereślka, Pianka, Rumejka i Tyrgonka uchodzą właśnie na tym odcinku. `data/name_overrides.csv` poprawia nazwę; bez niego rzeka rozpada się na dwa cieki (2026-12-09).
+- **tobolice_row_bdot** (2026-12-09, #7): Tobolice (gm. Rzekuń), skrzyżowanie Wspólnej i Jodłowej. Rowu nie ma w OSM;
+  jest w BDOT10k `OT_SWRM_L` (46 m i 64 m od skrzyżowania). Bliższy rów ma po imporcie „dopływ Narew”.
