@@ -32,8 +32,8 @@ HEADER_WORDS = ("Nazwa obiektu", "Name of", "Rodzaj", "Współrzędne", "wodnego
                 "Końcówka", "hydronyms", "Kind of", "Geographic", "Remarks", "WYKAZ", "LIST OF", "Commune", "Voivodship",
                 "Recipient", "w dopełniaczu", "nazwy w", "geograficzne", "szerokość")
 SECTION = re.compile(r"\b(gb|śrb|db)\.\s*[−–-]\s*([^;(]+)")
-FLOWING_COLS = ["nazwa", "nazwa_wykaz", "rodzaj", "recypient", "lat", "lon", "uwagi"]
-STANDING_COLS = ["nazwa", "nazwa_wykaz", "rodzaj", "jednostka", "lat", "lon", "uwagi"]
+FLOWING_COLS = ["nazwa", "nazwa_wykaz", "koncowka", "dopelniacz", "rodzaj", "recypient", "lat", "lon", "uwagi"]
+STANDING_COLS = ["nazwa", "nazwa_wykaz", "koncowka", "dopelniacz", "rodzaj", "jednostka", "lat", "lon", "uwagi"]
 MATCH_COURSE_M = 1000.0
 MATCH_WATER_M = 200.0
 GENERIC = {"jezioro", "jeziorko", "jeziora", "staw", "stawy", "stawek", "zbiornik", "zbiorniki", "wodny", "wodne",
@@ -58,6 +58,63 @@ def natural_name(s: str) -> str:
     return s
 
 
+VOWELS = set("aeiouyąęó")
+POLISH = set("aąbcćdeęfghijklłmnńoóprsśtuwyzźżqvx")
+
+
+def _gen_word(w: str, e: str) -> str:
+    """Dopełniacz wyrazu z końcówki KSNG: „Białka” -i → „Białki”, „Ambrowski” -ego → „Ambrowskiego”,
+    „Astrabiec” -bca → „Astrabca”, „Abramów” -owa → „Abramowa”, „Rów” -u → „Rowu”."""
+    e = e.lstrip("-−")
+    if not e or not w:
+        return w
+    fw, fe = fold(w), fold(e)
+    # końcówka zastępuje ogon wyrazu (od litery, od której się zaczyna)
+    if fe[0] not in VOWELS:
+        p = fw.rfind(fe[0], max(1, len(fw) - 5))
+        if p > 0:
+            stem = re.sub(r"ó([^aeiouyąęó]*)$", r"o\1", w[:p])   # Bóbr -bru → Bobru
+            return stem + e
+    elif len(fe) >= 2:
+        p = fw.rfind(fe[:2], max(1, len(fw) - 4))
+        if p > 0:
+            return w[:p] + e
+    if w[-1].lower() in VOWELS:                      # samogłoska końcowa wymieniana
+        stem = w[:-1]
+        if stem[-2:].lower() == "ij" and fe.startswith("ii"):
+            stem = stem[:-2]                          # Sołokija -ii → Sołokii
+        if stem[-1:].lower() in ("k", "g") and fe[0] == "e":
+            e = "i" + e                               # -kiego, -giej
+        return stem + e
+    m = re.search(r"ó([^aeiouyąęó]+)$", w)          # Rów → Rowu, Bór → Boru
+    if m:
+        w = w[:m.start()] + "o" + m.group(1)
+    if w[-1:].lower() in ("k", "g") and fe[0] == "e":
+        e = "i" + e
+    return w + e
+
+
+def genitive(name_wykaz: str, ending: str) -> str | None:
+    """Pełny dopełniacz w zwykłym szyku: („Białoborski, Kanał”, „-ego, -u”) → „Kanału Białoborskiego”,
+    („Babia Ława”, „-ej -y”) → „Babiej Ławy”, („Aniołowo, Potok”, „Aniołowo, -u”) → „Potoku Aniołowo”."""
+    if not ending or not name_wykaz:
+        return None
+    a, b = (name_wykaz.split(", ", 1) + [""])[:2]
+    words = a.split() + b.split()
+    toks = ending.replace(",", " ").split()
+    out = []
+    for i, w in enumerate(words):
+        t = toks[i] if i < len(toks) else None
+        out.append(_gen_word(w, t) if t and t[0] in "-−" else (t or w))   # „-ego, Rowu” – pełna forma
+    na = len(a.split())
+    ga, gb = " ".join(out[:na]), " ".join(out[na:])
+    return f"{gb} {ga}" if gb else ga
+
+
+def polish_only(s: str) -> bool:
+    return all(c.lower() in POLISH for c in s if c.isalpha())
+
+
 def _dms(d, m, s) -> float:
     return round(int(d) + int(m) / 60 + int(s) / 3600, 5)
 
@@ -78,13 +135,15 @@ def _is_header(line: str) -> bool:
 
 
 def _split_kind(segs, kind_re, kind_end):
-    """(nazwa z wykazu, rodzaj, reszta wiersza przed współrzędnymi, indeks segmentu z rodzajem)."""
+    """(nazwa z wykazu, końcówka dopełniacza, rodzaj, reszta wiersza przed współrzędnymi, indeks segmentu
+    z rodzajem)."""
     if not segs:
-        return None, None, None, None
+        return None, None, None, None, None
     for i, (t, _) in enumerate(segs):
         if i > 0 and kind_re.match(t):
             m = kind_re.match(t)
-            return segs[0][0], m.group(1), " ".join([m.group(2) or ""] + [x for x, _ in segs[i + 1:]]).strip(), i
+            return (segs[0][0], " ".join(x for x, _ in segs[1:i]), m.group(1),
+                    " ".join([m.group(2) or ""] + [x for x, _ in segs[i + 1:]]).strip(), i)
     # rodzaj sklejony z końcówką dopełniacza („Kamińskiego, -a jezioro”) albo z nazwą („Chechło-Nakło, Jezioro
     # Chechło-Nakło, zbiornik”); albo rodzaj wielką literą jako osobna kolumna („Staw”)
     for i, (t, _) in enumerate(segs):
@@ -92,15 +151,15 @@ def _split_kind(segs, kind_re, kind_end):
         if m and m.group(2).islower():
             rest = " ".join(x for x, _ in segs[i + 1:])
             if i > 0:
-                return segs[0][0], m.group(2), rest, i
+                return segs[0][0], " ".join([x for x, _ in segs[1:i]] + [m.group(1)]), m.group(2), rest, i
             words = m.group(1).split()
             cut = next((j for j in range(2, len(words)) if words[j] == words[0] or words[j].startswith("-")), len(words))
-            return " ".join(words[:cut]), m.group(2), rest, i
+            return " ".join(words[:cut]), " ".join(words[cut:]), m.group(2), rest, i
     for i, (t, _) in enumerate(segs):
         if i > 1 and kind_re.match(t.lower()):
             m = kind_re.match(t.lower())
-            return segs[0][0], m.group(1), " ".join(x for x, _ in segs[i + 1:]), i
-    return None, None, None, None
+            return segs[0][0], " ".join(x for x, _ in segs[1:i]), m.group(1), " ".join(x for x, _ in segs[i + 1:]), i
+    return None, None, None, None, None
 
 
 def parse_text(text: str, standing: bool) -> list[dict]:
@@ -119,7 +178,7 @@ def parse_text(text: str, standing: bool) -> list[dict]:
         if m:
             left = line[:m.start()]
             segs = [(x.group(0), x.start()) for x in SEG.finditer(left)]
-            name0, kind, rest, k = _split_kind(segs, kind_re, kind_end)
+            name0, ending, kind, rest, k = _split_kind(segs, kind_re, kind_end)
             if k is None:
                 cur = None
                 continue
@@ -127,7 +186,8 @@ def parse_text(text: str, standing: bool) -> list[dict]:
             if lat < lon:          # zamienione kolumny w wykazie (Sierżant, Jezioro Syczyńskie)
                 lat, lon = lon, lat
             km_end = segs[k][1] + len(segs[k][0]) if kind_end.match(segs[k][0]) and not kind_re.match(segs[k][0]) else segs[k][1] + len(kind)
-            cur = {"nazwa_wykaz": name0, "rodzaj": kind, "rest": rest, "lat": lat, "lon": lon,
+            cur = {"nazwa_wykaz": name0, "koncowka": ending, "rodzaj": kind, "rest": rest, "lat": lat, "lon": lon,
+                   "_kind": segs[k][1] if k > 0 else 10 ** 6,
                    "uwagi": line[m.end():].strip(),
                    "_end": segs[1][1] if k > 0 and len(segs) > 1 else segs[0][1] + len(name0) + 1, "_rest": km_end,
                    "_coord": m.start(), "_uw": m.end()}
@@ -143,15 +203,21 @@ def parse_text(text: str, standing: bool) -> list[dict]:
         for t, x in ((x.group(0), x.start()) for x in SEG.finditer(line)):
             if x < cur["_end"] - 1:
                 cur["nazwa_wykaz"] = _join(cur["nazwa_wykaz"], t)
+            elif x < cur["_kind"] - 1:
+                cur["koncowka"] = _join(cur["koncowka"], t)
             elif x >= cur["_uw"] - 2:
                 cur["uwagi"] = _join(cur["uwagi"], t)
             elif x >= cur["_rest"] - 2 and x < cur["_coord"]:
                 cur["rest"] = _join(cur["rest"], t)
     out = []
     for r in rows:
-        r["nazwa_wykaz"] = re.split(r" -(?=\w)", r["nazwa_wykaz"])[0]   # końcówka po jednej spacji
+        parts = re.split(r" (?=-\w)", r["nazwa_wykaz"], maxsplit=1)   # końcówka po jednej spacji
+        if len(parts) == 2:
+            r["nazwa_wykaz"], r["koncowka"] = parts[0], f"{parts[1]} {r['koncowka']}".strip()
         name = natural_name(r["nazwa_wykaz"])
-        d = {"nazwa": name, "nazwa_wykaz": " ".join(r["nazwa_wykaz"].split()), "rodzaj": r["rodzaj"],
+        kon = " ".join((r["koncowka"] or "").split())
+        d = {"nazwa": name, "nazwa_wykaz": " ".join(r["nazwa_wykaz"].split()), "koncowka": kon,
+             "dopelniacz": genitive(r["nazwa_wykaz"], kon) or "", "rodzaj": r["rodzaj"],
              "lat": r["lat"], "lon": r["lon"], "uwagi": " ".join(r["uwagi"].split())}
         d["jednostka" if standing else "recypient"] = " ".join(r["rest"].split())
         out.append(d)
@@ -240,6 +306,64 @@ def recipient_main(r: str) -> tuple[str, bool]:
     return r, bool(re.match(r"(?i)^jezioro\b|^jeziora\b", r))
 
 
+class NameDict:
+    """Słownik nazw z obu wykazów: mianowniki (obie kolejności) i dopełniacze."""
+
+    def __init__(self, *row_lists):
+        self.nom: set[str] = set()
+        self.gen: dict[str, str] = {}
+        self.by_fold: dict[str, list[dict]] = defaultdict(list)   # tylko wody płynące – kandydaci na literówki
+        for rows in row_lists:
+            for r in rows:
+                for n in (r.get("nazwa"), r.get("nazwa_wykaz")):
+                    if n:
+                        self.nom.add(norm(n))
+                if r.get("dopelniacz"):
+                    self.gen.setdefault(norm(r["dopelniacz"]), r["nazwa"])
+        self._del: dict[str, set[str]] = defaultdict(set)
+
+    def index_flowing(self, rows):
+        for r in rows:
+            f = fold(r["nazwa"])
+            if f not in self.by_fold:
+                for v in _deletes(f):
+                    self._del[v].add(f)
+            self.by_fold[f].append(r)
+
+    def flag(self, name: str | None) -> str:
+        k = norm(name)
+        if not k:
+            return ""
+        if k in self.nom:
+            return "w_ksng_gdzie_indziej"
+        if k in self.gen:
+            return "dopelniacz"
+        return ""
+
+    def similar(self, name: str) -> list[tuple[str, int]]:
+        """Nazwy z wykazu wód płynących różniące się o 1 znak (krótkie) albo 1–2 znaki (≥ 7 liter)."""
+        f = fold(name)
+        cap = 1 if len(f) < 7 else 2
+        seen = set()
+        for v in _deletes(f):
+            seen |= self._del.get(v, set())
+        out = []
+        for k in seen:
+            d = lev(k, f, cap + 1)
+            if 0 < d <= cap:
+                out.append((k, d))
+        return sorted(out, key=lambda x: x[1])
+
+
+def _deletes(s: str, n: int = 2) -> set[str]:
+    out, cur = {s}, {s}
+    for _ in range(n):
+        cur = {w[:i] + w[i + 1:] for w in cur for i in range(len(w))}
+        out |= cur
+    return out
+
+
+LITEROWKA_M = 2_000.0      # pozycja z wykazu ≤ 2 km od naszego cieku
 SEA_WORDS = ("morze", "bałtyk", "zatoka", "zalew")
 
 
@@ -253,8 +377,11 @@ def _osm(t, i) -> str:
     return f"https://www.openstreetmap.org/{ {'w': 'way', 'r': 'relation', 'n': 'node'}.get(t, 'way')}/{i}" if i else ""
 
 
-def report_flowing(db_path: Path, rows: list[dict], log=print) -> tuple[list[dict], Counter]:
-    """#8: dopasowanie cieku (nazwa + linia ≤ 1 km od ujścia z wykazu) i porównanie recypienta z łańcuchem."""
+def report_flowing(db_path: Path, rows: list[dict], log=print, ndict: NameDict | None = None
+                   ) -> tuple[list[dict], Counter]:
+    """#8: dopasowanie cieku (nazwa + linia ≤ 1 km od ujścia z wykazu) i porównanie recypienta z łańcuchem.
+    Dodatkowo nazwy cieków spoza słownika KSNG: ``literowka`` i ``dopelniacz``."""
+    ndict = ndict or NameDict(rows)
     import numpy as np
     import shapely
     from . import encoding as enc
@@ -323,7 +450,7 @@ def report_flowing(db_path: Path, rows: list[dict], log=print) -> tuple[list[dic
             if fuzzy:
                 c, d = fuzzy
                 res.update({"wynik": "nazwa_prawie", "nazwa_u_nas": cand[c][0], "klucz": db._course_row(c)["key"] or "",
-                            "odleglosc_m": round(d)})
+                            "odleglosc_m": round(d), "znacznik": ndict.flag(cand[c][0])})
             else:
                 res["wynik"] = "brak_dopasowania"
                 if near:
@@ -373,12 +500,119 @@ def report_flowing(db_path: Path, rows: list[dict], log=print) -> tuple[list[dic
             res["odcinki_brak"] = "; ".join(miss)
         cnt[res["wynik"]] += 1
         out.append(res)
+    for res in _name_checks(con, rows, ndict, geoms, by_owner, tf):
+        cnt[res["wynik"]] += 1
+        out.append(res)
     log(f"ksng (wody płynące): {len(rows)} pozycji – {dict(cnt.most_common())}")
     return out, cnt
 
 
-def report_standing(db_path: Path, rows: list[dict], log=print) -> tuple[list[dict], Counter]:
+def _name_checks(con, rows, names: NameDict, geoms, by_owner, tf) -> list[dict]:
+    """Nasze nazwy cieków spoza słownika KSNG:
+    ``literowka`` – o 1–2 znaki od nazwy z wykazu, z dowodem w łańcuchu (recypient z wykazu = nasz następny
+    nazwany ciek w dół) albo w dopływach (cieki z wykazu z tym recypientem wpływają u nas do tego cieku);
+    ``dopelniacz`` – nazwa jest dopełniaczem nazwy z wykazu (pozycja ≤ 2 km)."""
+    import numpy as np
+    import shapely
+    names.index_flowing(rows)
+    info = {cid: (key, name, mouth) for cid, key, name, mouth in
+            con.execute("SELECT id, key, name, mouth_id FROM course")}
+    memo: dict[int, int | None] = {}
+
+    def next_named(cid):
+        """Najbliższy nazwany ciek w dół (bez ``cid``)."""
+        path, cur, seen = [], info[cid][2], {cid}
+        res = None
+        while cur is not None and cur >= 0 and cur not in seen and cur in info:
+            if cur in memo:
+                res = memo[cur] if info[cur][1] is None else cur
+                break
+            if info[cur][1]:
+                res = cur
+                break
+            seen.add(cur)
+            path.append(cur)
+            cur = info[cur][2]
+        for c in path:
+            memo[c] = res
+        return res
+
+    tribs: dict[int, set[str]] = defaultdict(set)
+    nxt: dict[int, int | None] = {}
+    for cid, (key, name, mouth) in info.items():
+        if name:
+            n = next_named(cid)
+            nxt[cid] = n
+            if n is not None:
+                tribs[n].add(norm(name))
+    by_recipient: dict[str, list[dict]] = defaultdict(list)    # fold(recypient) → pozycje z wykazu
+    for r in rows:
+        rec, _ = recipient_main(r["recypient"])
+        if rec:
+            by_recipient[fold(rec)].append(r)
+
+    def dist_to(cid, r):
+        gs = by_owner.get(cid)
+        if not gs:
+            return None
+        x, y = tf.transform(r["lon"], r["lat"])
+        return float(shapely.distance(shapely.points(x, y), shapely.union_all(geoms[gs])))
+
+    out, done = [], set()
+    for cid, (key, name, mouth) in info.items():
+        if not name or norm(name) in names.nom or not polish_only(name):
+            continue
+        base = {"nazwa_u_nas": name, "klucz": key or ""}
+        if norm(name) in names.gen:
+            nom = names.gen[norm(name)]
+            hits = [(d, r) for r in names.by_fold.get(fold(nom), []) if (d := dist_to(cid, r)) is not None
+                    and d <= LITEROWKA_M]
+            if hits:
+                d, r = min(hits, key=lambda x: x[0])
+                if (name, r["nazwa"], r["lat"]) in done:
+                    continue
+                done.add((name, r["nazwa"], r["lat"]))
+                out.append({**base, "wynik": "dopelniacz", "nazwa": r["nazwa"], "rodzaj": r["rodzaj"],
+                            "recypient_ksng": r["recypient"], "odleglosc_m": round(d), "lat": r["lat"],
+                            "lon": r["lon"], "dowod": f"dopełniacz: {r['dopelniacz']}"})
+            continue
+        n = nxt.get(cid)
+        down = name_keys(info[n][1]) if n is not None else set()
+        my_tribs = tribs.get(cid, set())
+        for kf, _ in names.similar(name):
+            best = None
+            for r in names.by_fold[kf]:
+                rec, _ = recipient_main(r["recypient"])
+                ev = None
+                if down and norm(rec) in down:
+                    ev = f"łańcuch: {info[n][1]}"
+                else:
+                    common = sorted({x["nazwa"] for x in by_recipient.get(kf, []) if norm(x["nazwa"]) in my_tribs})
+                    if common:
+                        ev = "dopływy: " + ", ".join(common[:5])
+                if not ev:
+                    continue
+                d = dist_to(cid, r)
+                if d is None or d > LITEROWKA_M:
+                    continue
+                if best is None or d < best[0]:
+                    best = (d, r, ev)
+            if best:
+                d, r, ev = best
+                if (name, r["nazwa"], r["lat"]) in done:
+                    continue
+                done.add((name, r["nazwa"], r["lat"]))
+                out.append({**base, "wynik": "literowka", "nazwa": r["nazwa"], "rodzaj": r["rodzaj"],
+                            "recypient_ksng": r["recypient"], "odleglosc_m": round(d), "lat": r["lat"],
+                            "lon": r["lon"], "dowod": ev})
+                break
+    return out
+
+
+def report_standing(db_path: Path, rows: list[dict], log=print, names: NameDict | None = None
+                    ) -> tuple[list[dict], Counter]:
     """#9: woda zawierająca punkt z wykazu albo najbliższa ≤ 200 m; porównanie nazwy i rodzaju."""
+    names = names or NameDict(rows)
     import numpy as np
     import shapely
     from . import encoding as enc
@@ -444,6 +678,8 @@ def report_standing(db_path: Path, rows: list[dict], log=print) -> tuple[list[di
         res.update({"klucz": key or "", "nazwa_u_nas": name or "", "inne_nazwy": "; ".join(alts),
                     "rodzaj_u_nas": kind, "ha": round(ha or 0, 1), "odleglosc_m": round(d), "osm": _osm(ot, oi)})
         res["wynik"] = {0: "zgodna", 1: "zgodna", 2: "prawie", 3: "inna_nazwa", 4: "u_nas_bez_nazwy"}[s]
+        if s == 2:
+            res["znacznik"] = names.flag(name)
         if s <= 1 and r["rodzaj"] in KIND_MAP and kind not in KIND_MAP[r["rodzaj"]]:
             res["wynik"] = "inny_rodzaj"
         cnt[res["wynik"]] += 1
@@ -452,10 +688,10 @@ def report_standing(db_path: Path, rows: list[dict], log=print) -> tuple[list[di
     return out, cnt
 
 
-FLOWING_OUT = ["wynik", "nazwa", "rodzaj", "recypient_ksng", "nazwa_u_nas", "lancuch", "klucz", "odleglosc_m",
-               "odcinki_brak",
+FLOWING_OUT = ["wynik", "nazwa", "rodzaj", "recypient_ksng", "nazwa_u_nas", "znacznik", "dowod", "lancuch", "klucz",
+               "odleglosc_m", "odcinki_brak",
                "uwagi", "lat", "lon"]
-STANDING_OUT = ["wynik", "nazwa_ksng", "rodzaj_ksng", "nazwa_u_nas", "inne_nazwy", "rodzaj_u_nas", "ha", "klucz",
+STANDING_OUT = ["wynik", "nazwa_ksng", "rodzaj_ksng", "nazwa_u_nas", "znacznik", "inne_nazwy", "rodzaj_u_nas", "ha", "klucz",
                 "odleglosc_m", "jednostka", "osm", "lat", "lon"]
 
 
@@ -463,14 +699,16 @@ def report(db_path: Path, data_dir: Path, out_dir: Path, log=print) -> dict:
     ver = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True).execute(
         "SELECT value FROM meta WHERE key='version'").fetchone()[0]
     summary = {}
+    srcs = {n: data_dir / "ksng" / f"{n}.csv" for n in ("wody_plynace", "wody_stojace")}
+    names = NameDict(*(read_csv(p) for p in srcs.values() if p.exists()))
     for name, fn, cols in (("wody_plynace", report_flowing, FLOWING_OUT),
                            ("wody_stojace", report_standing, STANDING_OUT)):
         src = data_dir / "ksng" / f"{name}.csv"
         if not src.exists():
             log(f"ksng: brak {src} (rzeki-geo ksng-parse)")
             continue
-        rows, cnt = fn(db_path, read_csv(src), log)
-        order = {k: i for i, k in enumerate(["nazwa_prawie", "recypient_prawie", "inny_recypient", "recypient_dalej", "brak_ujscia_u_nas", "brak_dopasowania",
+        rows, cnt = fn(db_path, read_csv(src), log, names)
+        order = {k: i for i, k in enumerate(["literowka", "dopelniacz", "nazwa_prawie", "recypient_prawie", "inny_recypient", "recypient_dalej", "brak_ujscia_u_nas", "brak_dopasowania",
                                              "prawie", "inna_nazwa", "inny_rodzaj", "u_nas_bez_nazwy", "brak_wody_u_nas",
                                              "zgodny", "zgodna"])}
         rows.sort(key=lambda r: (order.get(r["wynik"], 99), r.get("nazwa") or r.get("nazwa_ksng") or ""))
