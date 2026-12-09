@@ -109,7 +109,7 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
      wspólnej krawędzi ≥ 10 m (wygrywa największy nazwany), dwie różne nazwy nigdy;
    - nazwy: `name:pl` → `name`, inne nazwy z `alt_name`, `official_name`, `old_name`; bezimiennej wodzie nazwę daje
      BDOT10k `OT_PTWP_A` („woda stojąca” pokrywająca ≥ 50 % powierzchni, inna nazwa < 25 %; `name_source=bdot`); nazwa z BDOT odpada, gdy
-     ≤ 1 km leży ≥ 10× większa woda o tej samej nazwie lub innej nazwie – Jezioro Zegrzyńskie na stawach obok zalewu);
+     ≤ 2 km leży ≥ 10× większa woda o tej samej nazwie lub innej nazwie – Jezioro Zegrzyńskie na stawach obok zalewu);
      inne nazwy bez sklejonych wersji językowych („Zatoka Gdańska - Гданьская бухта”) i bez alfabetów innych niż łaciński;
    - **próg D1-B**: nazwane bez względu na wielkość, bezimienne ≥ 0,1 ha;
    - rodzaj (`kind`): `water=*` (lake, pond, fishpond, reservoir, basin, lagoon, oxbow, moat), „glinian/żwirown/
