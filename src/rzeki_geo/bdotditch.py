@@ -3,7 +3,8 @@
 Pobranie (``rzeki-geo bdot-ditches``): z każdej paczki powiatowej GeoPackage GUGiK czytamy tylko plik
 ``*__OT_SWRM_L.gpkg`` (żądania HTTP Range, jak ``bdot-water``; ok. 220 MB dla całej Polski), trzymamy go w
 ``work/bdot_swrm/<kod>.gpkg`` (wznowienie po przerwie) i składamy ``work/OT_SWRM_L.parquet``: ``GEOM`` (WKB,
-EPSG:2180, linia), ``NAZWA``, ``IDENTYFIKATORPRNG``, ``PODZIEMNY``.
+EPSG:2180, linia), ``NAZWA``, ``IDENTYFIKATORPRNG``, ``PODZIEMNY``, ``LOKALNYID`` (identyfikator obiektu BDOT10k,
+stały między wersjami – klucz cieku z samych rowów bez PRNG).
 
 Użycie w ``build`` (``prepare``, przed ``name_overrides`` i topologią):
 
@@ -16,7 +17,7 @@ Użycie w ``build`` (``prepare``, przed ``name_overrides`` i topologią):
    rysunku BDOT.
 3. **Odcinki** – ujemne id (``-1, -2, …``), węzły syntetyczne (ujemne, bez wspólnych z OSM), tagi
    ``waterway=ditch``, ``source=BDOT10k OT_SWRM_L``, nazwa z ``NAZWA``, ``tunnel=culvert`` dla rowów pod
-   powierzchnią. Połączenie z siecią robi łata (a) topologii, dla odcinków BDOT ograniczona do ``TOUCH_M``.
+   powierzchnią, ``bdot:prng`` i ``bdot:id`` (``LOKALNYID``) do kluczy cieków. Połączenie z siecią robi łata (a) topologii, dla odcinków BDOT ograniczona do ``TOUCH_M``.
 
 Licencja: BDOT10k bez licencji (art. 40c ust. 5 PGiK), obowiązek podania źródła „Źródło: BDOT10k, PRNG – GUGiK”.
 """
@@ -82,16 +83,16 @@ def to_parquet(work: Path, codes: list[str], log=print) -> Path:
     import pyarrow as pa
     import pyarrow.parquet as pq
     from .bdotwater import gpkg_wkb
-    geom, name, prng, under = [], [], [], []
+    geom, name, prng, under, lid = [], [], [], [], []
     for c in codes:
         p = work / "bdot_swrm" / f"{c}.gpkg"
         if not p.exists():
             continue
         con = sqlite3.connect(p)
-        rows = con.execute("SELECT geometria, NAZWA, IDENTYFIKATORPRNG, POLOZENIE FROM OT_SWRM_L "
+        rows = con.execute("SELECT geometria, NAZWA, IDENTYFIKATORPRNG, POLOZENIE, LOKALNYID FROM OT_SWRM_L "
                            "WHERE geometria IS NOT NULL").fetchall()
         con.close()
-        for g, n, pr, pol in rows:
+        for g, n, pr, pol, li in rows:
             line = shapely.line_merge(shapely.force_2d(shapely.from_wkb(gpkg_wkb(g))))
             parts = shapely.get_parts(line) if line.geom_type == "MultiLineString" else [line]
             for part in parts:
@@ -100,9 +101,10 @@ def to_parquet(work: Path, codes: list[str], log=print) -> Path:
                     name.append((n or "").strip() or None)
                     prng.append(pr)
                     under.append(pol == "pod powierzchnią")
+                    lid.append(li)
     path = work / DEFAULT_FILE
     pq.write_table(pa.table({"GEOM": pa.array(geom, pa.binary()), "NAZWA": name, "IDENTYFIKATORPRNG": prng,
-                             "PODZIEMNY": under}), path)
+                             "PODZIEMNY": under, "LOKALNYID": lid}), path)
     log(f"bdot-ditches: {len(geom)} linii rowów z {len(codes)} powiatów → {path}")
     return path
 
@@ -177,6 +179,7 @@ def prepare(path: Path, net, inv, log=print) -> tuple[list[dict], dict]:
     t = pq.read_table(path)
     g = shapely.from_wkb(np.array(t.column("GEOM").to_pylist(), dtype=object))
     names, prng, under = (t.column(k).to_pylist() for k in ("NAZWA", "IDENTYFIKATORPRNG", "PODZIEMNY"))
+    lids = t.column("LOKALNYID").to_pylist() if "LOKALNYID" in t.column_names else [None] * len(names)
     osm_tree = STRtree(np.array([shapely.linestrings(a) for a in net.xy], dtype=object))
     keep = missing_mask(g, osm_tree)
     L = shapely.length(g)
@@ -198,6 +201,8 @@ def prepare(path: Path, net, inv, log=print) -> tuple[list[dict], dict]:
             tags["name"] = names[i]
         if prng[i]:
             tags["bdot:prng"] = str(prng[i])
+        if lids[i]:
+            tags["bdot:id"] = str(lids[i])
         if under[i]:
             tags["tunnel"] = "culvert"
         nodes = -(NODE_BASE + node + np.arange(len(xy), dtype=np.int64))
