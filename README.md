@@ -32,6 +32,7 @@ uv run rzeki-geo report out/geo-RRRRMMDD.db                # miary jakości, cza
 uv run rzeki-geo query out/geo-RRRRMMDD.db 52.2846 20.9708 --accuracy 10   # jak /v1/nearby
 uv run rzeki-geo query out/geo-RRRRMMDD.db --key r18893396                 # karta cieku po kluczu
 uv run rzeki-geo publish out/geo-RRRRMMDD.db --host SERWER # progi jakości, rsync, weryfikacja, przełączenie
+uv run rzeki-geo ksng-report out/geo-RRRRMMDD.db           # kontrola z wykazami KSNG → out/ksng/*.csv
 uv run pytest                                              # testy
 ```
 
@@ -171,6 +172,26 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 | `marine_outflow.csv` | akwen nadrzędny, gdy geometria daje od razu Morze: zalew → zatoka, do której odpływa (łańcuch, bez zawierania), albo zatoka → zalew, którego jest częścią: `name,parent,note` |
 
 Każdy wiersz to „zmiana w bazie” w rozumieniu ODbL 4.6 – dlatego te pliki są publiczne.
+
+## Kontrola z wykazami KSNG (`ksng-parse`, `ksng-report`)
+
+Urzędowe wykazy hydronimów KSNG (2006) w `data/ksng/` (README tam: źródło, licencja, kolumny). `rzeki-geo ksng-parse
+PDF…` odtwarza pliki CSV z PDF (`pdftotext -layout`). `rzeki-geo ksng-report geo-RRRRMMDD.db` czyta gotową bazę
+i zapisuje listy do przejrzenia (nic nie zmienia w bazie; przy konflikcie z PRNG wygrywa PRNG):
+
+- `out/ksng/wody_plynace-<wersja>.csv` – **łańcuch kontra recypient** (#8): ciek o nazwie z wykazu (także inna
+  nazwa, oba szyki), którego linia leży ≤ 1 km od punktu ujścia z wykazu; recypient porównany z pierwszym nazwanym
+  ogniwem łańcucha albo z wodą, do której ciek wpływa. Kategorie: `zgodny`, `recypient_prawie` (różnica ≤ 2 znaki
+  bez polskich liter – literówka albo wariant), `recypient_dalej` (recypient dalej w łańcuchu), `inny_recypient`,
+  `brak_ujscia_u_nas`, `nazwa_prawie` (w pobliżu ciek o podobnej nazwie – możliwa literówka w OSM, jak
+  Nareśl/Nereśl), `brak_dopasowania` (z najbliższym nazwanym ciekiem); kolumna `odcinki_brak` – nazwy odcinków
+  z uwag (gb./śrb./db.), których nie ma u nas w obrębie cieku ± 1 km;
+- `out/ksng/wody_stojace-<wersja>.csv` – **nazwy wód stojących** (#9): woda zawierająca punkt z wykazu albo
+  najbliższa ≤ 200 m (pierwszeństwo ma woda o pasującej nazwie). Kategorie: `zgodna` (nazwa, inna nazwa albo bez
+  członu rodzajowego), `prawie` (≤ 2 znaki), `inna_nazwa`, `u_nas_bez_nazwy`, `brak_wody_u_nas`, `inny_rodzaj`
+  (nazwa zgodna, rodzaj z wykazu nie pasuje do naszego `kind`).
+
+Potwierdzone literówki trafiają do `data/name_overrides.csv` i do poprawki w OSM – nigdy automatycznie.
 
 ## Schemat bazy `geo-RRRRMMDD.db`
 

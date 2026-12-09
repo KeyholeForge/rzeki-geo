@@ -1,4 +1,4 @@
-"""Polecenie ``rzeki-geo``: extract, bdot-water, bdot-ditches, build, report, query, publish."""
+"""Polecenie ``rzeki-geo``: extract, bdot-water, bdot-ditches, ksng-parse, ksng-report, build, report, query, publish."""
 from __future__ import annotations
 
 import argparse
@@ -46,6 +46,16 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
 def cmd_bdot_water(a):
     from . import bdotwater
     bdotwater.run(Path(a.work), _log)
+
+
+def cmd_ksng_parse(a):
+    from . import ksng
+    ksng.parse([Path(p) for p in a.pdf], Path(a.data), _log)
+
+
+def cmd_ksng_report(a):
+    from . import ksng
+    ksng.report(Path(a.db), Path(a.data), Path(a.out), _log)
 
 
 def cmd_bdot_ditches(a):
@@ -98,6 +108,16 @@ def main(argv=None):
     s.add_argument("--work", default=str(DEFAULT_WORK))
     s.set_defaults(fn=cmd_bdot_water)
 
+    s = sub.add_parser("ksng-parse", help="wykazy hydronimów KSNG (PDF) → DATA/ksng/wody_plynace.csv, wody_stojace.csv")
+    s.add_argument("pdf", nargs="+", help="wykaz-wod-plynacych.pdf i/lub wykaz-wod-stojacych.pdf")
+    s.add_argument("--data", default=str(DEFAULT_DATA))
+    s.set_defaults(fn=cmd_ksng_parse)
+
+    s = sub.add_parser("ksng-report", help="kontrola z wykazami KSNG: łańcuch kontra recypient, nazwy wód stojących")
+    s.add_argument("db", help="geo-RRRRMMDD.db")
+    s.add_argument("--data", default=str(DEFAULT_DATA))
+    s.add_argument("--out", default=str(DEFAULT_OUT / "ksng"))
+    s.set_defaults(fn=cmd_ksng_report)
     s = sub.add_parser("bdot-ditches", help="pobierz BDOT10k OT_SWRM_L (rowy melioracyjne) → WORK/OT_SWRM_L.parquet")
     s.add_argument("--work", default=str(DEFAULT_WORK))
     s.set_defaults(fn=cmd_bdot_ditches)
