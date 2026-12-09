@@ -25,6 +25,7 @@ uv sync                                                    # zależności (dodat
 curl -LO https://download.geofabrik.de/europe/poland-latest.osm.pbf
 uv run rzeki-geo extract poland-latest.osm.pbf             # → work/water.osm.pbf, work/extract.pkl
 uv run rzeki-geo bdot-water                                # opcjonalnie: → work/OT_PTWP_A.parquet (nazwy wód, ok. 5 min)
+uv run rzeki-geo bdot-ditches                              # opcjonalnie: → work/OT_SWRM_L.parquet (rowy BDOT10k, ~220 MB pobierania)
 # opcjonalnie: work/OT_SWRS_L.parquet (BDOT10k) i work/imgw_stations.csv (stacje IMGW) – patrz niżej
 uv run rzeki-geo build                                     # → out/geo-RRRRMMDD.db
 uv run rzeki-geo report out/geo-RRRRMMDD.db                # miary jakości, czasy, lista testowa
@@ -40,7 +41,7 @@ Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` 
 `work/OT_SWRS_L.parquet`), `wikidata` i `wikipedia` (sieć albo pamięć podręczna w `work/wikidata/`,
 `work/wikipedia/`, ważna 30 dni), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
 `--no-bdot`, `--no-wikidata`, `--no-wikipedia`, `--no-imgw`, `--no-images`, `--no-bdot-water` (nazwy wód z
-`OT_PTWP_A`, plik `--bdot-water`); schemat 2: `--no-waters`, `--no-points` (puste tabele), `--oxbow-as-river`
+`OT_PTWP_A`, plik `--bdot-water`), `--no-bdot-ditches` (rowy z BDOT10k `OT_SWRM_L`, plik `--bdot-ditches`); schemat 2: `--no-waters`, `--no-points` (puste tabele), `--oxbow-as-river`
 (starorzecza jako poligony rzeczne, jak w schemacie 1 – awaryjnie); `--offline` – Wikidata i Wikipedia
 tylko z pamięci podręcznej; `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
 (`file,author`; pusty autor = nie pokazywać).
@@ -102,6 +103,12 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 4. **Wikidata i Wikipedia** (`enrichers/wikidata.py`, `enrichers/wikipedia.py`) – patrz „Rozszerzenia wbudowane”.
 5. **Stacje IMGW** (`enrichers/imgw.py`).
 7. **BDOT10k/PRNG** (`enrichers/bdot.py`) – działa przed krokiem 3 (nazwa odcinka wpływa na topologię i cieki).
+   **Rowy z BDOT10k** (`bdotditch.py`, #7) – jeszcze przed nazwami: rów `OT_SWRM_L`, którego ponad połowa próbek
+   (co 20 m) leży dalej niż 25 m od linii OSM `waterway=*`, wchodzi do sieci jako odcinek `waterway=ditch` (ujemne
+   id, węzły syntetyczne, nazwa z `NAZWA`). Kierunek z sieci, bo rysunek BDOT zgadza się z OSM tylko w ~82 %
+   (pomiar na 7 powiatach): rów stykający się z OSM jednym końcem (≤ 10 m) płynie ku niemu, dalej BFS w górę po
+   stykach rowów BDOT (≤ 2 m); wyspy zachowują kierunek rysunku. Połączenie z siecią – łata (a), dla rowów BDOT
+   ≤ 10 m. Pełna baza (2026-12-09): 1,18 mln rowów, 235 tys. km, z tego ~132 tys. km połączone; baza 392 MB.
 8. **Wody stojące** (`waters.py`, schemat 2; projekt jezior § 2, § 4.1–4.5, § 4.7) – po łańcuchach cieków:
    - wybór: poligony `natural=water` bez `water=river|canal|stream|wastewater|fountain|pool|lock|harbour…`
      (lista `SKIP_WATER`; starorzecza `water=oxbow` są od schematu 2 wodą stojącą, nie poligonem rzeki – D7),
@@ -109,7 +116,9 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    - łączenie stykających się poligonów (union-find): ta sama nazwa zawsze, bezimienny z sąsiadem tylko przy
      wspólnej krawędzi ≥ 10 m (wygrywa największy nazwany), dwie różne nazwy nigdy;
    - nazwy: `name:pl` → `name`, inne nazwy z `alt_name`, `official_name`, `old_name`; bezimiennej wodzie nazwę daje
-     BDOT10k `OT_PTWP_A` („woda stojąca” pokrywająca ≥ 50 % powierzchni, inna nazwa < 25 %; `name_source=bdot`);
+     BDOT10k `OT_PTWP_A` („woda stojąca” pokrywająca ≥ 50 % powierzchni, inna nazwa < 25 %; `name_source=bdot`); nazwa z BDOT odpada, gdy
+     ≤ 2 km leży ≥ 10× większa woda o tej samej nazwie lub innej nazwie – Jezioro Zegrzyńskie na stawach obok zalewu);
+     inne nazwy bez sklejonych wersji językowych („Zatoka Gdańska - Гданьская бухта”) i bez alfabetów innych niż łaciński;
    - **próg D1-B**: nazwane bez względu na wielkość, bezimienne ≥ 0,1 ha;
    - rodzaj (`kind`): `water=*` (lake, pond, fishpond, reservoir, basin, lagoon, oxbow, moat), „glinian/żwirown/
      wyrobisk/piaskowni/kamieniołom” w nazwie → `quarry`, bez tagu z przedrostka nazwy; `dam_reservoir` – P31 = Q131681 albo zapora;
@@ -201,7 +210,7 @@ meta(key PK, value)   -- schema_version, version, osm_timestamp, built_at, rzeki
 course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind /*river|stream|canal|ditch|drain*/,
        mouth_id /*id | -1 | -2 | -3 | NULL*/, qid, plwiki_title, length_km,
        name_source /*osm|osm+bdot|bdot|wikidata|manual*/, mouth_source /*osm|gap|p403|manual*/,
-       mphp_id /*IDENTYFIKATORMPHP z BDOT10k*/)
+       mphp_id /*IDENTYFIKATORMPHP z BDOT10k*/, geom_source /*NULL – OSM | bdot | osm+bdot – rowy BDOT10k*/)
 summary(course_id PK, text, plwiki_title, revision)                 -- wstępy Wikipedii (CC BY-SA 4.0)
 image(course_id PK, url, width, height, page, title, author, license, license_url)  -- zdjęcia z Commons
 frag(id PK, course_id, flags, geom BLOB) + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
@@ -239,10 +248,12 @@ point_summary(point_id PK, …), point_image(point_id PK, …)
   bezimiennych w OSM dołączyła do cieku dzięki nazwie z BDOT10k; `wikidata` – polska forma z Wikidata zamiast
   dwujęzycznej nazwy OSM („Olše / Olza” → „Olza”; nazwa OSM zostaje w `alt_names`). Dla `bdot` i `osm+bdot`
   `lookup` dokłada do pola `attribution` odpowiedzi podpis GUGiK.
-- `course.key`: QID → `r<id relacji>` → `w<najmniejszy id odcinka>` (nazwane bez relacji; mniej stabilny) →
+- `course.key`: QID → `r<id relacji>` → `w<najmniejszy id odcinka>` (nazwane bez relacji; mniej stabilny;
+  nazwany ciek tylko z rowów BDOT10k – `p<identyfikator PRNG>`) →
   `x-…` (cieki zagraniczne) → `NULL` (bez nazwy – nieobserwowalne).
 - `frag.flags`: bit 0 – pod ziemią (`tunnel≠no`, `covered=yes`, `location=underground`); bit 1 – środek
-  fragmentu w poligonie rzeki; bity 2–4 – rodzaj odcinka OSM (0 river, 1 stream, 2 canal, 3 ditch, 4 drain).
+  fragmentu w poligonie rzeki; bity 2–4 – rodzaj odcinka OSM (0 river, 1 stream, 2 canal, 3 ditch, 4 drain); bit 5 –
+  geometria z BDOT10k `OT_SWRM_L`. Podpis GUGiK trafia do `attribution`, gdy ciek ma `geom_source` `bdot`/`osm+bdot`.
 - **Kodowanie geometrii** (`encoding.py`): współrzędne skwantowane do 1e-5° (`round(v·100000)`), linia to
   ciąg `int32 LE`: `lon0, lat0, dlon1, dlat1, …` (pierwszy punkt bezwzględnie, dalej różnice; 8 B na punkt).
   Poligon: `uint32` liczba pierścieni, dla każdego `uint32` liczba punktów i punkty jak w linii (bez

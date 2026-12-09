@@ -1,4 +1,4 @@
-"""Polecenie ``rzeki-geo``: extract, bdot-water, ksng-parse, ksng-report, build, report, query, publish."""
+"""Polecenie ``rzeki-geo``: extract, bdot-water, bdot-ditches, ksng-parse, ksng-report, build, report, query, publish."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,8 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
             "no_images": a.no_images, "no_waters": a.no_waters, "no_points": a.no_points,
             "no_marine": a.no_marine,
             "oxbow_as_river": a.oxbow_as_river, "no_bdot_water": a.no_bdot_water,
-            "bdot_water": Path(a.bdot_water) if a.bdot_water else None}
+            "bdot_water": Path(a.bdot_water) if a.bdot_water else None,
+            "no_bdot_ditches": a.no_bdot_ditches, "bdot_ditches": Path(a.bdot_ditches) if a.bdot_ditches else None}
     mods = []
     for name in BUILTIN:
         if getattr(a, f"no_{name}"):
@@ -55,6 +56,11 @@ def cmd_ksng_parse(a):
 def cmd_ksng_report(a):
     from . import ksng
     ksng.report(Path(a.db), Path(a.data), Path(a.out), _log)
+
+
+def cmd_bdot_ditches(a):
+    from . import bdotditch
+    bdotditch.fetch(Path(a.work), _log)
 
 
 def cmd_build(a):
@@ -112,6 +118,9 @@ def main(argv=None):
     s.add_argument("--data", default=str(DEFAULT_DATA))
     s.add_argument("--out", default=str(DEFAULT_OUT / "ksng"))
     s.set_defaults(fn=cmd_ksng_report)
+    s = sub.add_parser("bdot-ditches", help="pobierz BDOT10k OT_SWRM_L (rowy melioracyjne) → WORK/OT_SWRM_L.parquet")
+    s.add_argument("--work", default=str(DEFAULT_WORK))
+    s.set_defaults(fn=cmd_bdot_ditches)
 
     s = sub.add_parser("build", help="cieki, topologia, baza geo-RRRRMMDD.db")
     s.add_argument("--work", default=str(DEFAULT_WORK))
@@ -135,6 +144,10 @@ def main(argv=None):
     g.add_argument("--no-bdot-water", action="store_true", help="bez nazw wód stojących z BDOT10k OT_PTWP_A")
     g.add_argument("--bdot-water", metavar="PLIK", help="GeoParquet OT_PTWP_A (domyślnie WORK/OT_PTWP_A.parquet, "
                    "polecenie bdot-water)")
+    g.add_argument("--no-bdot-ditches", action="store_true",
+                   help="bez rowów z BDOT10k OT_SWRM_L jako geometrii (#7)")
+    g.add_argument("--bdot-ditches", metavar="PLIK", help="GeoParquet OT_SWRM_L (domyślnie WORK/OT_SWRM_L.parquet, "
+                   "polecenie bdot-ditches)")
     g.add_argument("--bdot", metavar="PLIK", help="GeoParquet OT_SWRS_L (domyślnie WORK/OT_SWRS_L.parquet)")
     g.add_argument("--stations", metavar="PLIK", help="CSV stacji IMGW (domyślnie WORK/imgw_stations.csv)")
     g.add_argument("--image-overrides", metavar="PLIK", help="ręczne podpisy zdjęć: file,author "

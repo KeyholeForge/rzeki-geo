@@ -138,6 +138,57 @@ def test_bdot_names_rule():
     assert got == {0: ("Staw A", "1")}
 
 
+def test_bdot_name_shadowed_by_big_water():
+    """Nazwa z BDOT należąca do dużej wody obok (Jezioro Zegrzyńskie → staw 1,5 ha) – odrzucona (#5)."""
+    import numpy as np
+    import shapely
+    from rzeki_geo.waters import shadowed_names
+    box = shapely.box
+    g = np.array([box(0, 0, 100, 100),          # 0: staw z nazwą z BDOT „jezioro zegrzyńskie”
+                  box(300, 0, 2300, 2000),      # 1: zalew, inna nazwa „jezioro zegrzyńskie”
+                  box(5000, 0, 5100, 100),      # 2: staw z nazwą z BDOT „staw x”
+                  box(5300, 0, 7300, 2000),     # 3: duża woda o innej nazwie
+                  box(9000, 0, 9100, 100),      # 4: staw „jezioro zegrzyńskie”, duża woda za daleko
+                  box(400, 3000, 450, 3050)], dtype=object)   # 5: woda o tej nazwie, ale mniejsza
+    keys = [{"jezioro zegrzyńskie"}, {"zalew zegrzyński", "jezioro zegrzyńskie"}, {"staw x"}, {"jezioro y"},
+            {"jezioro zegrzyńskie"}, {"jezioro zegrzyńskie"}]
+    got = shadowed_names(g, {0: "jezioro zegrzyńskie", 2: "staw x", 4: "jezioro zegrzyńskie"}, keys)
+    assert got == {0: 1}
+
+
+def test_drop_shadowed_bdot_uses_wikidata_alias():
+    """Inna nazwa dużej wody tylko w Wikidata (Zalew Zegrzyński – „Jezioro Zegrzyńskie”); staw < 0,1 ha wypada."""
+    import shapely
+    from rzeki_geo.waters import Water, drop_shadowed_bdot
+
+    class WD:
+        ok = True
+        def item(self, q):
+            return {"label": "Zalew Zegrzyński", "aliases": ["Jezioro Zegrzyńskie"]} if q == "Q184467" else {}
+
+    def W(i, g, name, src=None, qid=None):
+        return Water(id=i, members=[], geom=g, name=name, alt_names=[], tag_water=None, osm_type="w", osm_id=i,
+                     tag_qid=qid, area_osm_ha=g.area / 1e4, name_source=src, qid=qid)
+    ws = [W(1, shapely.box(0, 0, 130, 120), "Jezioro Zegrzyńskie", "bdot"),     # 1,56 ha – zostaje bez nazwy
+          W(2, shapely.box(500, 0, 5500, 6000), "Zalew Zegrzyński", qid="Q184467"),
+          W(3, shapely.box(0, 300, 20, 320), "Jezioro Zegrzyńskie", "bdot"),     # 0,04 ha – wypada
+          W(4, shapely.box(0, -400, 100, -300), "Staw Mały", "bdot")]
+    review = {}
+    out = drop_shadowed_bdot(ws, WD(), review)
+    assert [(w.id, w.name, w.osm_id) for w in out] == [(1, None, 1), (2, "Zalew Zegrzyński", 2), (3, "Staw Mały", 4)]
+    assert len(review["bdot_names_dropped"]) == 2
+
+
+def test_good_alt_filters_bilingual():
+    from rzeki_geo.marine import bay_name
+    from rzeki_geo.waters import _names, good_alt
+    assert bay_name({"name": "Zatoka Gdańska - Гданьская бухта"}) == ("Zatoka Gdańska", [])
+    assert _names({"name:pl": "Zalew Wiślany", "name": "Zalew Wiślany / Калининградский залив",
+                   "old_name": "Frisches Haff"}) == ("Zalew Wiślany", ["Frisches Haff"])
+    assert good_alt("Jezioro Zegrzyńskie", "Zalew Zegrzyński")
+    assert not good_alt("Staw", "Staw - Teich")
+
+
 # --- etap 1b: część morska ---------------------------------------------------------------------------
 def test_sea_open_water(synthetic_db):
     r = q(synthetic_db, 5600, 1500)

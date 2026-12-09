@@ -18,6 +18,8 @@ KIND_OUT = {"river": "river", "canal": "canal", "stream": "stream", "tidal_chann
 KINDS = ("river", "stream", "canal", "ditch", "drain")
 KIND_CODE = {k: i for i, k in enumerate(KINDS)}  # do bitów frag.flags
 
+BDOT_SOURCE = "BDOT10k OT_SWRM_L"   # tag ``source`` odcinków z rowów BDOT10k (bdotditch.SOURCE_TAG)
+
 _ws = re.compile(r"\s+")
 
 
@@ -60,12 +62,17 @@ class Network:
     # źródło nazwy odcinka ('osm' | 'bdot' | None) i identyfikator MPHP z BDOT10k (rozszerzenie ``bdot``)
     name_src: list[str | None] | None = None
     mphp: list[str | None] | None = None
+    # odcinek z geometrią z BDOT10k OT_SWRM_L (rowy bez odpowiednika w OSM, #7)
+    bdot: np.ndarray | None = None
     # indeks węzłów: posortowane id węzłów → (odcinek, pozycja)
     _nidx: tuple | None = field(default=None, repr=False)
 
     def __post_init__(self):
+        if self.bdot is None:
+            self.bdot = np.fromiter((t.get("source") == BDOT_SOURCE for t in self.tags), dtype=bool,
+                                    count=len(self.tags))
         if self.name_src is None:
-            self.name_src = ["osm" if n else None for n in self.name]
+            self.name_src = [("bdot" if b else "osm") if n else None for n, b in zip(self.name, self.bdot)]
         if self.mphp is None:
             self.mphp = [None] * len(self.name)
 

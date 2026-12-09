@@ -38,7 +38,9 @@ je w odległości do brzegu); bit 1 – kawałek akwenu morskiego (odległość 
 
 ``frag.flags``: bit 0 – odcinek podziemny (``tunnel=*``, ``covered=yes``, ``location=underground``);
 bit 1 – środek fragmentu leży w poligonie rzecznym; bity 2–4 – rodzaj odcinka OSM (indeks w
-``network.KINDS``: 0 river, 1 stream, 2 canal, 3 ditch, 4 drain). Kodowanie geometrii: ``encoding``.
+``network.KINDS``: 0 river, 1 stream, 2 canal, 3 ditch, 4 drain); bit 5 – geometria z BDOT10k ``OT_SWRM_L`` (rów
+bez odpowiednika w OSM, #7). ``course.geom_source``: ``bdot`` – cały ciek z rowów BDOT10k, ``osm+bdot`` – część,
+``NULL`` – OSM. Kodowanie geometrii: ``encoding``.
 """
 from __future__ import annotations
 
@@ -57,6 +59,8 @@ from shapely import STRtree
 
 from . import encoding as enc
 from .network import KIND_CODE
+
+F_BDOT = 32   # frag.flags bit 5: geometria z BDOT10k OT_SWRM_L
 from .pipeline import SIMPLIFY_M, State
 from .quality import measure
 
@@ -81,7 +85,8 @@ CREATE TABLE course(
     length_km REAL,
     name_source TEXT,
     mouth_source TEXT,
-    mphp_id TEXT
+    mphp_id TEXT,
+    geom_source TEXT
 );
 CREATE TABLE summary(course_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
 CREATE TABLE image(course_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
@@ -198,7 +203,7 @@ def make_frags(st: State, keep: np.ndarray):
         w = int(idx[owner[a]])
         xy = coords[a:b]
         seg = np.hypot(*np.diff(xy, axis=0).T)
-        base_flags = (1 if net.underground[w] else 0) | (KIND_CODE[net.kind[w]] << 2)
+        base_flags = (1 if net.underground[w] else 0) | (KIND_CODE[net.kind[w]] << 2) | (F_BDOT if net.bdot[w] else 0)
         cid = int(st.course_of[w])
         i0, acc = 0, 0.0
         for j, s in enumerate(seg):
@@ -374,10 +379,14 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
 
     crow = []
     for c in st.courses:
+        gs = None
+        if c.ways is not None and len(c.ways):
+            b = net.bdot[c.ways]
+            gs = "bdot" if b.all() else ("osm+bdot" if b.any() else None)
         crow.append((c.id, c.key, c.name, json.dumps(c.alt_names, ensure_ascii=False) if c.alt_names else None,
                      c.kind, c.mouth_id, c.qid, c.plwiki_title, round(c.length_m / 1000, 3), c.name_source,
-                     c.mouth_source, c.mphp_id))
-    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", crow)
+                     c.mouth_source, c.mphp_id, gs))
+    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", crow)
     con.executemany("INSERT INTO summary VALUES (?,?,?,?)",
                     [(cid, s.text, s.plwiki_title, s.revision) for cid, s in st.ctx.summaries.items()])
     con.executemany("INSERT INTO image VALUES (?,?,?,?,?,?,?,?,?)",
@@ -408,7 +417,8 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
         "rzeki_geo_commit": _git_commit(),
         "attribution": ATTRIBUTION,
         # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z nazwą z BDOT10k/PRNG
-        "attribution_bdot": (st.ctx.sources.get("bdot") or st.ctx.sources.get("bdot_water") or {}).get("attribution", ""),
+        "attribution_bdot": (st.ctx.sources.get("bdot") or st.ctx.sources.get("bdot_water")
+                             or st.ctx.sources.get("bdot_ditches") or {}).get("attribution", ""),
         "sources": json.dumps({"osm": {"name": "OpenStreetMap", "license": "ODbL 1.0", "attribution": ATTRIBUTION},
                                **st.ctx.sources}, ensure_ascii=False),
         "boundary": json.dumps(boundary_blobs),
