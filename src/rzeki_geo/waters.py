@@ -32,6 +32,7 @@ Kroki (``build_waters``):
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +54,7 @@ MIN_UNNAMED_HA = 0.1
 MIN_SHARE, MAX_OTHER = 0.5, 0.25         # reguła nazw z BDOT10k OT_PTWP_A (jak dla linii)
 SHARED_EDGE_M = 10.0
 TOUCH_M = 0.5
+SHADOW_M, SHADOW_RATIO = 2000.0, 10.0    # nazwa z BDOT należąca do ≥ 10× większej wody ≤ 2 km – odrzucona (#5)
 LAKE_M = 15.0
 WD_MATCH_M = 200.0
 DAM_M = 50.0
@@ -111,13 +113,28 @@ class WaterResult:
     review: dict = field(default_factory=dict)               # listy do raportu jakości
 
 
+_LANG_SEP = re.compile(r" [-–/] ")
+
+
+def _non_latin(s: str) -> bool:
+    return any(c.isalpha() and "LATIN" not in unicodedata.name(c, "") for c in s)
+
+
+def good_alt(name: str | None, alt: str) -> bool:
+    """Inna nazwa do pokazania: bez sklejonych wersji językowych („Zatoka Gdańska - Гданьская бухта”) i bez
+    nazw w alfabecie innym niż łaciński (#6)."""
+    if _non_latin(alt):
+        return False
+    return not (name and name in alt and _LANG_SEP.search(alt))
+
+
 def _names(tags: dict) -> tuple[str | None, list[str]]:
     name = (tags.get("name:pl") or tags.get("name") or "").strip() or None
     alts = []
     for k in ("name", "alt_name", "official_name", "old_name"):
         for v in (tags.get(k) or "").split(";"):
             v = " ".join(v.split())
-            if v and v != name and v not in alts:
+            if v and v != name and v not in alts and good_alt(name, v):
                 alts.append(v)
     return name, alts
 
@@ -227,6 +244,55 @@ def bdot_names(geoms, b_geoms, b_names, b_prng) -> dict[int, tuple]:
         ranked = sorted(by.items(), key=lambda kv: -kv[1])
         if ranked[0][1] >= MIN_SHARE * area[a] and (len(ranked) < 2 or ranked[1][1] < MAX_OTHER * area[a]):
             out[a] = (ranked[0][0], prng[(a, ranked[0][0])])
+    return out
+
+
+def shadowed_names(geoms, own: dict[int, str], keys: list[set]) -> dict[int, int]:
+    """Woda ``k`` z nazwą z BDOT (``own[k]``, klucz ``norm_name``) traci ją, gdy ≤ ``SHADOW_M`` leży inna woda
+    co najmniej ``SHADOW_RATIO`` razy większa, której nazwa lub inna nazwa (``keys[j]``) jest taka sama – nazwa
+    obiektu PRNG całego zbiornika trafiła na mały poligon obok (Jezioro Zegrzyńskie, #5). Wynik: k → j."""
+    if not own:
+        return {}
+    ks = list(own)
+    area = shapely.area(geoms)
+    tree = STRtree(geoms)
+    a_i, b_i = tree.query(geoms[ks], predicate="dwithin", distance=SHADOW_M)
+    out: dict[int, int] = {}
+    for a, j in zip(a_i, b_i):
+        k = ks[int(a)]
+        j = int(j)
+        if j != k and own[k] in keys[j] and area[j] >= SHADOW_RATIO * area[k]:
+            if k not in out or area[j] > area[out[k]]:
+                out[k] = j
+    return out
+
+
+def drop_shadowed_bdot(waters: list[Water], wd, review: dict, log=print) -> list[Water]:
+    """Reguła #5 po dopasowaniu Wikidata (inne nazwy dużej wody bywają tylko w Wikidata – „Jezioro Zegrzyńskie”
+    dla Zalewu Zegrzyńskiego): woda z nazwą z BDOT traci ją (i QID dopasowany po tej nazwie); bezimienna poniżej
+    progu D1-B wypada. Numeracja wód od nowa."""
+    own = {i: norm_name(w.name) for i, w in enumerate(waters) if w.name_source == "bdot" and w.name}
+    keys = []
+    for w in waters:
+        ks = {norm_name(n) for n in (w.name, *w.alt_names) if n}
+        if w.qid and wd is not None and getattr(wd, "ok", False):
+            e = wd.item(w.qid) or {}
+            ks |= {norm_name(n) for n in (e.get("label"), *(e.get("aliases") or [])) if n}
+        keys.append(ks)
+    shadow = shadowed_names(np.array([w.geom for w in waters], dtype=object), own, keys) if own else {}
+    rows = []
+    for k, j in shadow.items():
+        w, big = waters[k], waters[j]
+        rows.append((w.name, round(w.area_osm_ha, 2), big.name, round(big.area_osm_ha, 1), w.osm_type + str(w.osm_id)))
+        w.name, w.name_source, w.prng_id = None, None, None
+        if w.qid_how == "name":
+            w.qid, w.qid_how = None, None
+    review["bdot_names_dropped"] = sorted(rows, key=lambda r: (r[0] or "", r[1]))
+    out = [w for w in waters if w.name or w.qid or w.tag_qid or w.area_osm_ha >= MIN_UNNAMED_HA]
+    for i, w in enumerate(out, start=1):
+        w.id = i
+    log(f"wody: nazwy z BDOT10k odrzucone (nazwa większej wody obok) {len(rows)}, usunięte poniżej progu D1-B "
+        f"{len(waters) - len(out)}")
     return out
 
 
@@ -776,10 +842,12 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
                           license="bez licencji (art. 40c ust. 5 PGiK)", attribution="Źródło: BDOT10k, PRNG – GUGiK",
                           file=bpath.name)
     waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot)
-    res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
     to_ll = inv.transform
     wd = st.ctx.shared.get("wdfeatures")
     res.stats["wikidata"] = match_wikidata(waters, wd, to_ll, log)
+    waters = drop_shadowed_bdot(waters, wd, res.review, log)
+    res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
+    res.stats["bdot_names_dropped"] = len(res.review["bdot_names_dropped"])
     if wd is not None and wd.ok:
         wd.ensure([w.qid for w in waters if w.qid])
     apply_attributes(waters, wd, res.review)
