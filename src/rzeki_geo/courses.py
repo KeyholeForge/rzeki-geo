@@ -723,9 +723,9 @@ def assign_keys(courses: list[Course], net: Network) -> None:
         if c.rel_id is not None:
             cands.append(f"r{c.rel_id}")
         if c.name and c.ways:
-            wid = int(net.way_id[c.ways].min())
-            if wid > 0:
-                cands.append(f"w{wid}")
+            ids = net.way_id[c.ways]
+            if (ids > 0).any():   # najmniejszy id odcinka OSM – rowy z BDOT10k (ujemne id) pomijamy
+                cands.append(f"w{int(ids[ids > 0].min())}")
             else:   # tylko rowy z BDOT10k (ujemne id): klucz z identyfikatora PRNG, inaczej brak (#7)
                 prng = sorted({net.tags[w].get("bdot:prng") for w in c.ways} - {None})
                 if prng:
