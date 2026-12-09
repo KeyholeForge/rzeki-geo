@@ -132,6 +132,8 @@ def main(argv=None):
     g = s.add_argument_group("wbudowane rozszerzenia (domyślnie włączone, gdy są dane wejściowe)")
     g.add_argument("--no-bdot", action="store_true", help="bez nazw z BDOT10k/PRNG (krok 7)")
     g.add_argument("--no-wikidata", action="store_true", help="bez Wikidata: QID, P403 (kroki 3c, 4)")
+    g.add_argument("--no-ksngfix", action="store_true",
+                   help="bez automatycznych poprawek literówek wg KSNG (potwierdzonych BDOT10k albo Wikidata)")
     g.add_argument("--no-wikipedia", action="store_true", help="bez wstępów Wikipedii i zdjęć (krok 4)")
     g.add_argument("--no-imgw", action="store_true", help="bez powiązania ze stacjami IMGW (krok 5)")
     g.add_argument("--no-images", action="store_true", help="bez zdjęć z Commons")

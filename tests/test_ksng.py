@@ -81,7 +81,6 @@ def _row(nazwa, rec, lat, lon, dop=""):
 
 def test_name_dict_and_checks():
     import sqlite3
-    import numpy as np
     import shapely
     rows = [_row("Nereśl", "Narew", 53.2, 22.75, "Nereśli"), _row("Narew", "Wisła", 53.0, 22.0, "Narwi"),
             _row("Pleśnianka", "Narew", 53.3, 22.8, "Pleśnianki"), _row("Lipka", "Nereśl", 53.25, 22.7, "Lipki")]
@@ -101,12 +100,14 @@ def test_name_dict_and_checks():
         x, y = tf.transform(lon, lat)
         by_owner[cid] = [len(geoms)]
         geoms.append(shapely.linestrings([[x, y], [x + 100, y + 100]]))
-    out = ksng._name_checks(con, rows, nd, np.array(geoms, dtype=object), by_owner, tf)
+    info = lambda: {c: (k, n, m) for c, k, n, m in con.execute("SELECT * FROM course")}  # noqa: E731
+    geom_of = lambda c: geoms[by_owner[c][0]]  # noqa: E731
+    out = ksng.name_checks(info(), rows, nd, geom_of, tf)
     got = {(r["wynik"], r["nazwa_u_nas"], r["nazwa"], r["dowod"]) for r in out}
     assert got == {("literowka", "Nareśl", "Nereśl", "łańcuch: Narew"),
                    ("dopelniacz", "Pleśnianki", "Pleśnianka", "dopełniacz: Pleśnianki")}
     # dowód w dopływach: Lipka (z wykazu wpada do Nereśli) wpada u nas do „Nareśl”
     con.execute("UPDATE course SET mouth_id=NULL WHERE id=3")
-    out = ksng._name_checks(con, rows, ksng.NameDict(rows), np.array(geoms, dtype=object), by_owner, tf)
+    out = ksng.name_checks(info(), rows, ksng.NameDict(rows), geom_of, tf)
     assert [(r["wynik"], r["dowod"]) for r in out if r["nazwa_u_nas"] == "Nareśl"] == [("literowka", "dopływy: Lipka")]
     assert ksng.polish_only("Nereśl") and not ksng.polish_only("Hořec")

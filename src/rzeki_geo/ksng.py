@@ -323,6 +323,8 @@ class NameDict:
         self._del: dict[str, set[str]] = defaultdict(set)
 
     def index_flowing(self, rows):
+        if self.by_fold:
+            return
         for r in rows:
             f = fold(r["nazwa"])
             if f not in self.by_fold:
@@ -500,23 +502,31 @@ def report_flowing(db_path: Path, rows: list[dict], log=print, ndict: NameDict |
             res["odcinki_brak"] = "; ".join(miss)
         cnt[res["wynik"]] += 1
         out.append(res)
-    for res in _name_checks(con, rows, ndict, geoms, by_owner, tf):
+    info = {cid: (key, name, mouth) for cid, key, name, mouth in
+            con.execute("SELECT id, key, name, mouth_id FROM course")}
+
+    def geom_of(cid):
+        gs = by_owner.get(cid)
+        return shapely.union_all(geoms[gs]) if gs else None
+
+    for res in name_checks(info, rows, ndict, geom_of, tf):
         cnt[res["wynik"]] += 1
         out.append(res)
     log(f"ksng (wody płynące): {len(rows)} pozycji – {dict(cnt.most_common())}")
     return out, cnt
 
 
-def _name_checks(con, rows, names: NameDict, geoms, by_owner, tf) -> list[dict]:
+def name_checks(info: dict, rows: list[dict], names: NameDict, geom_of, tf) -> list[dict]:
     """Nasze nazwy cieków spoza słownika KSNG:
     ``literowka`` – o 1–2 znaki od nazwy z wykazu, z dowodem w łańcuchu (recypient z wykazu = nasz następny
     nazwany ciek w dół) albo w dopływach (cieki z wykazu z tym recypientem wpływają u nas do tego cieku);
-    ``dopelniacz`` – nazwa jest dopełniaczem nazwy z wykazu (pozycja ≤ 2 km)."""
-    import numpy as np
+    ``dopelniacz`` – nazwa jest dopełniaczem nazwy z wykazu (pozycja ≤ 2 km).
+
+    ``info``: id cieku → (klucz, nazwa, mouth_id); ``geom_of(id)`` → geometria w EPSG:2180 albo None (wspólne
+    dla raportu z gotowej bazy i dla poprawek w ETL). Wynik: wiersze raportu z polem ``cid``."""
     import shapely
     names.index_flowing(rows)
-    info = {cid: (key, name, mouth) for cid, key, name, mouth in
-            con.execute("SELECT id, key, name, mouth_id FROM course")}
+    gcache: dict = {}
     memo: dict[int, int | None] = {}
 
     def next_named(cid):
@@ -552,17 +562,19 @@ def _name_checks(con, rows, names: NameDict, geoms, by_owner, tf) -> list[dict]:
             by_recipient[fold(rec)].append(r)
 
     def dist_to(cid, r):
-        gs = by_owner.get(cid)
-        if not gs:
+        if cid not in gcache:
+            gcache[cid] = geom_of(cid)
+        g = gcache[cid]
+        if g is None:
             return None
         x, y = tf.transform(r["lon"], r["lat"])
-        return float(shapely.distance(shapely.points(x, y), shapely.union_all(geoms[gs])))
+        return float(shapely.distance(shapely.points(x, y), g))
 
     out, done = [], set()
     for cid, (key, name, mouth) in info.items():
         if not name or norm(name) in names.nom or not polish_only(name):
             continue
-        base = {"nazwa_u_nas": name, "klucz": key or ""}
+        base = {"nazwa_u_nas": name, "klucz": key or "", "cid": cid}
         if norm(name) in names.gen:
             nom = names.gen[norm(name)]
             hits = [(d, r) for r in names.by_fold.get(fold(nom), []) if (d := dist_to(cid, r)) is not None
