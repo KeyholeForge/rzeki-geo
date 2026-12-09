@@ -84,3 +84,19 @@ def test_attribution_for_bdot_geometry():
     db._course_row = rows.get
     assert db.attribution_for([1]) == "© OSM"
     assert db.attribution_for([1, 2]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+
+
+def test_keys_ignore_bdot_way_ids():
+    """Ciek z odcinków OSM i rowów BDOT ma klucz z najmniejszego id OSM; sam BDOT – z PRNG albo bez klucza."""
+    from rzeki_geo.courses import Course, assign_keys
+    net = Network.build([
+        W(7, [1, 2], [(0, 0), (0, 100)], waterway="stream", name="Struga"),
+        W(-3, [2, 3], [(0, 100), (0, 200)], waterway="ditch", source=BDOT_SOURCE, name="Struga"),
+        W(-4, [4, 5], [(500, 0), (500, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów P",
+          **{"bdot:prng": "123"}),
+        W(-5, [6, 7], [(900, 0), (900, 100)], waterway="ditch", source=BDOT_SOURCE, name="Rów X"),
+    ])
+    cs = [Course(0, [0, 1], "Struga", "stream", length_m=200), Course(1, [2], "Rów P", "ditch", length_m=100),
+          Course(2, [3], "Rów X", "ditch", length_m=90)]
+    assign_keys(cs, net)
+    assert [c.key for c in cs] == ["w7", "p123", None]

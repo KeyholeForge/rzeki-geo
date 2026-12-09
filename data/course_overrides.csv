@@ -6,3 +6,4 @@
 # Czarna Orawa, Świsłocz, Łosośna, Szeszupa, Leśna Prawa, Izera, Metuje, Opawa, Sołokija) – usunięte 2026-12-06.
 # Nowy wiersz dodawać tylko, gdy P403 brakuje, jest błędne albo wynik przeczy liście testowej.
 course,lat,lon,mouth,mouth_lat,mouth_lon,note
+Młosienica,53.95,17.68528,Młosina,53.95,17.68528,"brak połączenia w OSM (luka 184 m); KSNG t. I cz. 1: Młosienica (struga) → Młosina, ujście 53°57’00” 17°41’07”"
