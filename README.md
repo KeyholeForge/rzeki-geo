@@ -153,6 +153,7 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 
 | Plik | Zawartość |
 |---|---|
+| `name_overrides.csv` | ręczne poprawki nazw linii OSM (literówki potwierdzone w PRNG/KSNG): `osm,name,note`, `osm` = `way:<id>`; stosowane zaraz po zbudowaniu sieci, źródło nazwy zostaje `osm`; wiersz do usunięcia, gdy OSM ma już dobrą nazwę |
 | `course_overrides.csv` | ręczne ujścia: `course,lat,lon,mouth,mouth_lat,mouth_lon,note`; ciek wskazany nazwą i punktem ≤ 5 km (albo `way:<id>`, `rel:<id>`); `mouth` = `sea:baltic\|north\|black`, `foreign:<klucz>`, `none` albo nazwa cieku z `mouth_lat,mouth_lon` |
 | `foreign_courses.csv` | cieki za granicą bez geometrii (Łaba, Dunaj, Niemen, Pregoła…) domykające łańcuchy; `mouth` jak wyżej albo `"nazwa@lat,lon"` |
 | `chain_connectors.csv` | krótkie łączniki i cieśniny w ujściu, które nie są ogniwami łańcucha |

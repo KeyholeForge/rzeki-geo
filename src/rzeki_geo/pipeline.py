@@ -141,6 +141,32 @@ def load_zones(path: Path):
     return [shapely.from_wkt(r["wkt"]) for r in rows]
 
 
+
+def apply_name_overrides(net: Network, path: Path, log=print) -> int:
+    """``name_overrides.csv`` (``osm,name,note``; ``osm`` = ``way:<id>``) → poprawiona nazwa linii OSM.
+
+    Źródło nazwy zostaje ``osm`` (to poprawka danych OSM, publiczna jak cały plik – ODbL 4.6). Wiersz bez linii
+    w wyciągu tylko w logu (OSM mógł już poprawić nazwę albo usunąć linię)."""
+    if not path.exists():
+        return 0
+    idx = {int(w): i for i, w in enumerate(net.way_id)}
+    n = 0
+    with path.open(encoding="utf-8") as f:
+        for r in csv.DictReader(line for line in f if not line.startswith("#")):
+            ref, name = (r.get("osm") or "").strip(), (r.get("name") or "").strip()
+            if not ref.startswith("way:") or not name:
+                log(f"name_overrides: pominięty wiersz {r}")
+                continue
+            i = idx.get(int(ref[4:]))
+            if i is None:
+                log(f"name_overrides: {ref} nie ma w wyciągu")
+                continue
+            if net.name[i] != name:
+                net.set_name(i, name, "osm")
+                n += 1
+    log(f"name_overrides: poprawione nazwy {n}")
+    return n
+
 def run(work: Path, data_dir: Path, enrichers: list[str] = (), log=print, options: dict | None = None) -> State:
     return run_data(extract.load(work), data_dir, enrichers, log, options)
 
@@ -154,6 +180,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     tf = lambda lon, lat: fwd.transform(lon, lat)  # noqa: E731
     net = Network.build(data["ways"], tf)
     log(f"sieć: {len(net)} odcinków, {net.length.sum() / 1000:.0f} km ({time.monotonic() - t0:.0f} s)")
+    n_names = apply_name_overrides(net, data_dir / "name_overrides.csv", log)
     ctx = E.EnrichContext(net=net, log=log, options={"data": data_dir, **(options or {})},
                           relations=data["relations"])
     mods = E.load_enrichers([e for e in enrichers if isinstance(e, str)]) + [e for e in enrichers if not isinstance(e, str)]
@@ -180,7 +207,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
 
     links = topo_successors(net)
     log(f"następniki topologiczne: {(links.succ >= 0).sum()} ({time.monotonic() - t0:.0f} s)")
-    stats = {"topology": patch_gaps(net, links, river_pieces=pieces, piece_main=pmain, lakes=lakes,
+    stats = {"name_overrides": n_names, "topology": patch_gaps(net, links, river_pieces=pieces, piece_main=pmain, lakes=lakes,
                                     coast=coast, log=log)}
     log(f"łatanie luk: {time.monotonic() - t0:.0f} s")
 

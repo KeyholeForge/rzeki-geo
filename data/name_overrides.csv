@@ -1,0 +1,22 @@
+# Ręczne poprawki nazw linii OSM (krok 1 ETL, zaraz po zbudowaniu sieci). Każdy wiersz to „zmiana w bazie”
+# w rozumieniu ODbL 4.6 – publiczna. Tylko oczywiste błędy (literówki) potwierdzone w PRNG/KSNG; poprawka trafia
+# też do OSM, a wiersz można usunąć, gdy wyciąg OSM ma już dobrą nazwę.
+# osm: way:<id>; name: poprawna nazwa; note: źródło poprawki.
+osm,name,note
+way:203040538,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514515531,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589254,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589255,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589256,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589257,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589258,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589259,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589261,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589262,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589263,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589264,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514589275,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:514597829,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:802503079,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:802503080,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"
+way:1132663999,Nereśl,"literówka „Nareśl” w OSM (cały górny bieg, okolice Moniek); PRNG, KSNG i Wikipedia: Nereśl (dopływ Narwi, Q11790664)"

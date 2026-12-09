@@ -247,3 +247,18 @@ def test_alt_exit_when_main_exit_is_dead_end():
     s.mouth_id = s.mouth_source = None
     r.mouth_id = s.id
     assert C.apply_alt_exit_rule(net, links, cs, course_of, log=quiet) == 0
+
+
+def test_name_overrides(tmp_path):
+    """Literówka w OSM poprawiona plikiem: odcinki łączą się w jeden ciek (Nareśl + Nereśl → Nereśl)."""
+    from rzeki_geo.pipeline import apply_name_overrides
+    net = net_of(
+        W(10, [1, 2], [(0, 0), (100, 0)], waterway="river", name="Nareśl"),
+        W(11, [2, 3], [(100, 0), (200, 0)], waterway="river", name="Nereśl"),
+    )
+    f = tmp_path / "name_overrides.csv"
+    f.write_text("# komentarz\nosm,name,note\nway:10,Nereśl,literówka\nway:999,X,brak w wyciągu\n", encoding="utf-8")
+    assert apply_name_overrides(net, f, quiet) == 1
+    assert net.name[idx(net, 10)] == "Nereśl" and net.name_src[idx(net, 10)] == "osm"
+    assert net.key[idx(net, 10)] == net.key[idx(net, 11)]
+    assert apply_name_overrides(net, tmp_path / "brak.csv", quiet) == 0
