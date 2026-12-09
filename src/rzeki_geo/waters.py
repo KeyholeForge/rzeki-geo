@@ -267,8 +267,36 @@ def shadowed_names(geoms, own: dict[int, str], keys: list[set]) -> dict[int, int
     return out
 
 
-def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None,
-                     review: dict | None = None) -> list[Water]:
+def drop_shadowed_bdot(waters: list[Water], wd, review: dict, log=print) -> list[Water]:
+    """Reguła #5 po dopasowaniu Wikidata (inne nazwy dużej wody bywają tylko w Wikidata – „Jezioro Zegrzyńskie”
+    dla Zalewu Zegrzyńskiego): woda z nazwą z BDOT traci ją (i QID dopasowany po tej nazwie); bezimienna poniżej
+    progu D1-B wypada. Numeracja wód od nowa."""
+    own = {i: norm_name(w.name) for i, w in enumerate(waters) if w.name_source == "bdot" and w.name}
+    keys = []
+    for w in waters:
+        ks = {norm_name(n) for n in (w.name, *w.alt_names) if n}
+        if w.qid and wd is not None and getattr(wd, "ok", False):
+            e = wd.item(w.qid) or {}
+            ks |= {norm_name(n) for n in (e.get("label"), *(e.get("aliases") or [])) if n}
+        keys.append(ks)
+    shadow = shadowed_names(np.array([w.geom for w in waters], dtype=object), own, keys) if own else {}
+    rows = []
+    for k, j in shadow.items():
+        w, big = waters[k], waters[j]
+        rows.append((w.name, round(w.area_osm_ha, 2), big.name, round(big.area_osm_ha, 1), w.osm_type + str(w.osm_id)))
+        w.name, w.name_source, w.prng_id = None, None, None
+        if w.qid_how == "name":
+            w.qid, w.qid_how = None, None
+    review["bdot_names_dropped"] = sorted(rows, key=lambda r: (r[0] or "", r[1]))
+    out = [w for w in waters if w.name or w.qid or w.tag_qid or w.area_osm_ha >= MIN_UNNAMED_HA]
+    for i, w in enumerate(out, start=1):
+        w.id = i
+    log(f"wody: nazwy z BDOT10k odrzucone (nazwa większej wody obok) {len(rows)}, usunięte poniżej progu D1-B "
+        f"{len(waters) - len(out)}")
+    return out
+
+
+def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None) -> list[Water]:
     """Kroki 1–3: wybór, łączenie stykających się poligonów, nazwy z BDOT10k dla bezimiennych, próg D1-B."""
     idx = []
     for i, a in enumerate(areas):
@@ -337,24 +365,6 @@ def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None
         got = bdot_names(np.array([merged[k][1] for k in unnamed], dtype=object), *bdot)
         bdot_name = {unnamed[i]: v for i, v in got.items()}
         log(f"wody: nazwy z BDOT10k OT_PTWP_A dla {len(bdot_name)} z {len(unnamed)} bezimiennych wód")
-        gkeys = []
-        for k, (js, g) in enumerate(merged):
-            ks = {norm_name(names[j]) for j in js if names[j]}
-            ks |= {norm_name(a) for j in js for a in alts[j]}
-            if k in bdot_name:
-                ks.add(norm_name(bdot_name[k][0]))
-            gkeys.append(ks)
-        shadow = shadowed_names(np.array([g for js, g in merged], dtype=object),
-                                {k: norm_name(v[0]) for k, v in bdot_name.items()}, gkeys)
-        rows = []
-        for k, j in shadow.items():
-            big = next((names[x] for x in merged[j][0] if names[x]), None) or bdot_name.get(j, (None,))[0]
-            rows.append((bdot_name[k][0], round(float(merged[k][1].area) / 1e4, 2), big,
-                         round(float(merged[j][1].area) / 1e4, 1)))
-            del bdot_name[k]
-        if review is not None:
-            review["bdot_names_dropped"] = sorted(rows)
-        log(f"wody: nazwy z BDOT10k odrzucone (nazwa większej wody obok) {len(rows)}")
     out: list[Water] = []
     for k, (js, g) in enumerate(merged):
         named = [j for j in js if names[j]]
@@ -831,12 +841,13 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
         st.ctx.add_source("bdot_water", name="BDOT10k OT_PTWP_A, PRNG (GUGiK)",
                           license="bez licencji (art. 40c ust. 5 PGiK)", attribution="Źródło: BDOT10k, PRNG – GUGiK",
                           file=bpath.name)
-    waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot, res.review)
-    res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
-    res.stats["bdot_names_dropped"] = len(res.review.get("bdot_names_dropped") or [])
+    waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot)
     to_ll = inv.transform
     wd = st.ctx.shared.get("wdfeatures")
     res.stats["wikidata"] = match_wikidata(waters, wd, to_ll, log)
+    waters = drop_shadowed_bdot(waters, wd, res.review, log)
+    res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
+    res.stats["bdot_names_dropped"] = len(res.review["bdot_names_dropped"])
     if wd is not None and wd.ok:
         wd.ensure([w.qid for w in waters if w.qid])
     apply_attributes(waters, wd, res.review)
