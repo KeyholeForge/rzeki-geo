@@ -153,3 +153,39 @@ def test_image_credit_rejects_unattributable():
     ok, _ = wikipedia.image_credit({**base, "extmetadata": {"License": {"value": "cc-by-sa-3.0"},
                                                             "Attribution": {"value": "I, Jan"}}})
     assert ok["author"] == "Jan"
+
+
+def test_ksngfix_needs_second_source(tmp_path):
+    """Literówka z OSM poprawiona tylko z potwierdzeniem BDOT10k albo Wikidata; sam wykaz KSNG nie wystarcza."""
+    work = tmp_path / "work"
+    work.mkdir()
+    w = _world()
+    for way in w["ways"]:
+        if way["id"] in (3, 4):
+            way["tags"]["name"] = "Miała"                       # KSNG + BDOT: Mała
+        elif way["id"] == 7:
+            way["tags"].update(name="Rudawko", wikidata="Q10")   # KSNG + Wikidata: Rudawka
+        elif way["id"] == 9:
+            way["tags"]["name"] = "Odpływ"                      # KSNG: Odpływy – bez potwierdzenia
+    rows = [("Mała", "Wielka", 1000, 25), ("Rudawka", "Wielka", 3000, 0), ("Odpływy", "Wielka", 0, 0),
+            ("Wielka", "Bałtyk", 4800, 0)]
+    (tmp_path / "ksng").mkdir()
+    with open(tmp_path / "ksng" / "wody_plynace.csv", "w", encoding="utf-8") as f:
+        f.write("nazwa,nazwa_wykaz,koncowka,dopelniacz,rodzaj,recypient,lat,lon,uwagi\n")
+        for n, rec, x, y in rows:
+            lon, lat = synthetic.ll(x, y)
+            f.write(f"{n},{n},,,rzeka,{rec},{lat},{lon},\n")
+    rows_b = [("Wielka", "100", [(0, 0), (2000, 0)]), ("Mała", "300", [(1003, 3000), (1003, 30)])]
+    pq.write_table(pa.table({"NAZWA": [r[0] for r in rows_b], "IDENTYFIKATORMPHP": [r[1] for r in rows_b],
+                             "GEOM": [shapely.to_wkb(shapely.linestrings(_xy(p))) for _, _, p in rows_b]}),
+                   work / "OT_SWRS_L.parquet")
+    _write_wikidata(work)
+    mods = [f"rzeki_geo.enrichers.{m}" for m in ("bdot", "wikidata", "ksngfix")]
+    st = pipeline.run_data(w, tmp_path, mods, options={"work": work, "offline": True}, **SILENT)
+    by = {c.name: c for c in st.courses if c.name}
+    assert by["Mała"].name_source == "bdot" and "Miała" in by["Mała"].alt_names
+    rud = next(c for c in st.courses if "Rudawko" in c.alt_names)    # druga Rudawka (way 8) bez zmian
+    assert rud.name == "Rudawka" and rud.name_source == "wikidata"
+    assert "Odpływ" in by and "Odpływy" not in by
+    fixed = {(f["old"], f["new"], f["source"]) for f in st.ctx.stats["ksngfix"]["fixed"]}
+    assert fixed == {("Miała", "Mała", "bdot"), ("Rudawko", "Rudawka", "wikidata")}

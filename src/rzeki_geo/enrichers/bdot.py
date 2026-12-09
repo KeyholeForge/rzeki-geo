@@ -121,6 +121,8 @@ def pre_topology(ctx) -> None:
         return
     net = ctx.net
     lines, names, mphp = read_bdot(path)
+    named = np.array([n is not None for n in names])
+    ctx.shared["bdot_names"] = (lines[named], [n for n in names if n])   # potwierdzenia nazw (ksngfix)
     ctx.log(f"bdot: {len(lines)} linii z nazwą lub ID MPHP ({shapely.length(lines).sum() / 1000:,.0f} km)")
     way_lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
     elig = eligible_ways(net, ctx.relations)

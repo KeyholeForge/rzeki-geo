@@ -39,8 +39,8 @@ uv run pytest                                              # testy
 Opcje `build`: `--work`, `--data`, `--out`, `--version RRRRMMDD` (druga budowa tego samego dnia: `RRRRMMDD-2`), `--enricher moduł` (własne rozszerzenia, niżej).
 Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` (plik `--bdot`, domyślnie
 `work/OT_SWRS_L.parquet`), `wikidata` i `wikipedia` (sieć albo pamięć podręczna w `work/wikidata/`,
-`work/wikipedia/`, ważna 30 dni), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
-`--no-bdot`, `--no-wikidata`, `--no-wikipedia`, `--no-imgw`, `--no-images`, `--no-bdot-water` (nazwy wód z
+`work/wikipedia/`, ważna 30 dni), `ksngfix` (wykazy w `data/ksng/`), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
+`--no-bdot`, `--no-wikidata`, `--no-ksngfix`, `--no-wikipedia`, `--no-imgw`, `--no-images`, `--no-bdot-water` (nazwy wód z
 `OT_PTWP_A`, plik `--bdot-water`), `--no-bdot-ditches` (rowy z BDOT10k `OT_SWRM_L`, plik `--bdot-ditches`); schemat 2: `--no-waters`, `--no-points` (puste tabele), `--oxbow-as-river`
 (starorzecza jako poligony rzeczne, jak w schemacie 1 – awaryjnie); `--offline` – Wikidata i Wikipedia
 tylko z pamięci podręcznej; `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
@@ -198,7 +198,8 @@ i zapisuje listy do przejrzenia (nic nie zmienia w bazie; przy konflikcie z PRNG
   członu rodzajowego), `prawie` (≤ 2 znaki), `inna_nazwa`, `u_nas_bez_nazwy`, `brak_wody_u_nas`, `inny_rodzaj`
   (nazwa zgodna, rodzaj z wykazu nie pasuje do naszego `kind`); `znacznik` przy `prawie` – jak wyżej.
 
-Potwierdzone literówki trafiają do `data/name_overrides.csv` i do poprawki w OSM – nigdy automatycznie.
+Literówki potwierdzone przez BDOT10k albo Wikidata poprawia w bazie krok `ksngfix`; reszta raportu to tylko
+informacja (bez przeglądu ręcznego). `data/name_overrides.csv` zostaje na pojedyncze ręczne poprawki.
 
 ## Schemat bazy `geo-RRRRMMDD.db`
 
@@ -253,7 +254,8 @@ point_summary(point_id PK, …), point_image(point_id PK, …)
 
 - `course.name_source`: `bdot` – nazwa tylko z BDOT10k/PRNG; `osm+bdot` – nazwa z OSM, ale część odcinków
   bezimiennych w OSM dołączyła do cieku dzięki nazwie z BDOT10k; `wikidata` – polska forma z Wikidata zamiast
-  dwujęzycznej nazwy OSM („Olše / Olza” → „Olza”; nazwa OSM zostaje w `alt_names`). Dla `bdot` i `osm+bdot`
+  dwujęzycznej nazwy OSM („Olše / Olza” → „Olza”; nazwa OSM zostaje w `alt_names`). Poprawka literówki
+  (`ksngfix`) daje `bdot` albo `wikidata` – źródło, które potwierdziło nazwę z wykazu KSNG. Dla `bdot` i `osm+bdot`
   `lookup` dokłada do pola `attribution` odpowiedzi podpis GUGiK.
 - `course.key`: QID → `r<id relacji>` → `w<najmniejszy id odcinka>` (nazwane bez relacji; mniej stabilny;
   nazwany ciek tylko z rowów BDOT10k – `p<identyfikator PRNG>`) →
@@ -381,6 +383,13 @@ QID. P403 daje wskazówkę `fallback` dla cieków bez ujścia z OSM, a `override
 który nigdzie nie dochodzi. Jeziora, zalewy i zatoki w P403 pomijamy (idziemy dalej po ich P403/P201); morza:
 Q545 → Bałtyk, Q1693 → Morze Północne, Q166 → Morze Czarne. Rzeka zagraniczna spoza `foreign_courses.csv` staje się
 ciekiem bez geometrii (klucz = QID). Wyniki: `work/wikidata/wikidata.json`.
+
+**`ksngfix` – literówki w nazwach OSM** (`pre_chain`, po `wikidata`). Kandydaci jak kategorie `literowka`
+i `dopelniacz` w `ksng-report` (niżej). Nazwę z wykazu KSNG ustawiamy tylko z drugim niezależnym źródłem:
+etykietą Wikidata przypisanego elementu (`name_source` = `wikidata`) albo liniami BDOT10k `OT_SWRS_L` z tą nazwą
+na ≥ 50 % długości cieku (próbki co 20 m, najbliższy odcinek OSM ≤ 25 m; `name_source` = `bdot`, w aplikacji
+podpis GUGiK). Sam wykaz (2006) nie wystarcza. Nazwa z OSM zostaje w `alt_names`; OSM nie jest edytowany
+(automatyczne edycje wymagają zgody społeczności OSM). Lista poprawek: log i `meta.etl_stats` → `ksngfix.fixed`.
 
 **`wikipedia` – krok 4** (`post_chain`). Wstępy przez REST
 `https://pl.wikipedia.org/api/rest_v1/page/summary/{tytuł}` (bez stron ujednoznaczniających) z tytułem i numerem
