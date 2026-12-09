@@ -94,3 +94,4 @@ Odległości są zmierzone na danych z 2026-12-05. „Poligon” oznacza poligon
 - **duza_woda_bialobrzegi:** reguła „duża woda” (2026-12-07): Zalew Zegrzyński ok. 230 m od punktu, bliżej rów bez
   nazwy (73 m) i staw bez nazwy (28 m). Na górze ma być karta zalewu, rów zostaje na liście.
 - **duza_woda_rudawka:** kontrola reguły (c) – nazwany ciek bez dużej wody w pobliżu dalej daje kartę cieku.
+- **neresl_gorny_bieg:** górny bieg Nereśli ma w OSM nazwę „Nareśl” (17 linii koło Moniek). KSNG (t. I, cz. 1) zna tylko Nereśl, a jej dopływy Nereślka, Pianka, Rumejka i Tyrgonka uchodzą właśnie na tym odcinku. `data/name_overrides.csv` poprawia nazwę; bez niego rzeka rozpada się na dwa cieki (2026-12-09).
