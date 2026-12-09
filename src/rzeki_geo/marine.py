@@ -52,6 +52,8 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
+from .waters import good_alt
+
 RELATIONS_CSV = "marine_relations.csv"
 OUTFLOW_CSV = "marine_outflow.csv"
 OSM_API = "https://api.openstreetmap.org/api/0.6/relation/{id}/full"
@@ -195,7 +197,7 @@ def bay_name(tags: dict) -> tuple[str | None, list[str]]:
     for k in ("name", "alt_name", "official_name", "old_name"):
         for v in (tags.get(k) or "").split(";"):
             v = " ".join(v.split())
-            if v and v != name and v not in alts:
+            if v and v != name and v not in alts and good_alt(name, v):
                 alts.append(v)
     return name, alts
 

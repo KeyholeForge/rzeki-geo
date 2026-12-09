@@ -32,6 +32,7 @@ Kroki (``build_waters``):
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +54,7 @@ MIN_UNNAMED_HA = 0.1
 MIN_SHARE, MAX_OTHER = 0.5, 0.25         # reguła nazw z BDOT10k OT_PTWP_A (jak dla linii)
 SHARED_EDGE_M = 10.0
 TOUCH_M = 0.5
+SHADOW_M, SHADOW_RATIO = 1000.0, 10.0    # nazwa z BDOT należąca do ≥ 10× większej wody ≤ 1 km – odrzucona (#5)
 LAKE_M = 15.0
 WD_MATCH_M = 200.0
 DAM_M = 50.0
@@ -111,13 +113,28 @@ class WaterResult:
     review: dict = field(default_factory=dict)               # listy do raportu jakości
 
 
+_LANG_SEP = re.compile(r" [-–/] ")
+
+
+def _non_latin(s: str) -> bool:
+    return any(c.isalpha() and "LATIN" not in unicodedata.name(c, "") for c in s)
+
+
+def good_alt(name: str | None, alt: str) -> bool:
+    """Inna nazwa do pokazania: bez sklejonych wersji językowych („Zatoka Gdańska - Гданьская бухта”) i bez
+    nazw w alfabecie innym niż łaciński (#6)."""
+    if _non_latin(alt):
+        return False
+    return not (name and name in alt and _LANG_SEP.search(alt))
+
+
 def _names(tags: dict) -> tuple[str | None, list[str]]:
     name = (tags.get("name:pl") or tags.get("name") or "").strip() or None
     alts = []
     for k in ("name", "alt_name", "official_name", "old_name"):
         for v in (tags.get(k) or "").split(";"):
             v = " ".join(v.split())
-            if v and v != name and v not in alts:
+            if v and v != name and v not in alts and good_alt(name, v):
                 alts.append(v)
     return name, alts
 
@@ -230,7 +247,28 @@ def bdot_names(geoms, b_geoms, b_names, b_prng) -> dict[int, tuple]:
     return out
 
 
-def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None) -> list[Water]:
+def shadowed_names(geoms, own: dict[int, str], keys: list[set]) -> dict[int, int]:
+    """Woda ``k`` z nazwą z BDOT (``own[k]``, klucz ``norm_name``) traci ją, gdy ≤ ``SHADOW_M`` leży inna woda
+    co najmniej ``SHADOW_RATIO`` razy większa, której nazwa lub inna nazwa (``keys[j]``) jest taka sama – nazwa
+    obiektu PRNG całego zbiornika trafiła na mały poligon obok (Jezioro Zegrzyńskie, #5). Wynik: k → j."""
+    if not own:
+        return {}
+    ks = list(own)
+    area = shapely.area(geoms)
+    tree = STRtree(geoms)
+    a_i, b_i = tree.query(geoms[ks], predicate="dwithin", distance=SHADOW_M)
+    out: dict[int, int] = {}
+    for a, j in zip(a_i, b_i):
+        k = ks[int(a)]
+        j = int(j)
+        if j != k and own[k] in keys[j] and area[j] >= SHADOW_RATIO * area[k]:
+            if k not in out or area[j] > area[out[k]]:
+                out[k] = j
+    return out
+
+
+def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None,
+                     review: dict | None = None) -> list[Water]:
     """Kroki 1–3: wybór, łączenie stykających się poligonów, nazwy z BDOT10k dla bezimiennych, próg D1-B."""
     idx = []
     for i, a in enumerate(areas):
@@ -299,6 +337,24 @@ def select_and_merge(areas: list[dict], polys, boundary_ll, log=print, bdot=None
         got = bdot_names(np.array([merged[k][1] for k in unnamed], dtype=object), *bdot)
         bdot_name = {unnamed[i]: v for i, v in got.items()}
         log(f"wody: nazwy z BDOT10k OT_PTWP_A dla {len(bdot_name)} z {len(unnamed)} bezimiennych wód")
+        gkeys = []
+        for k, (js, g) in enumerate(merged):
+            ks = {norm_name(names[j]) for j in js if names[j]}
+            ks |= {norm_name(a) for j in js for a in alts[j]}
+            if k in bdot_name:
+                ks.add(norm_name(bdot_name[k][0]))
+            gkeys.append(ks)
+        shadow = shadowed_names(np.array([g for js, g in merged], dtype=object),
+                                {k: norm_name(v[0]) for k, v in bdot_name.items()}, gkeys)
+        rows = []
+        for k, j in shadow.items():
+            big = next((names[x] for x in merged[j][0] if names[x]), None) or bdot_name.get(j, (None,))[0]
+            rows.append((bdot_name[k][0], round(float(merged[k][1].area) / 1e4, 2), big,
+                         round(float(merged[j][1].area) / 1e4, 1)))
+            del bdot_name[k]
+        if review is not None:
+            review["bdot_names_dropped"] = sorted(rows)
+        log(f"wody: nazwy z BDOT10k odrzucone (nazwa większej wody obok) {len(rows)}")
     out: list[Water] = []
     for k, (js, g) in enumerate(merged):
         named = [j for j in js if names[j]]
@@ -775,8 +831,9 @@ def build_waters(st, data: dict, polys, log=print) -> WaterResult:
         st.ctx.add_source("bdot_water", name="BDOT10k OT_PTWP_A, PRNG (GUGiK)",
                           license="bez licencji (art. 40c ust. 5 PGiK)", attribution="Źródło: BDOT10k, PRNG – GUGiK",
                           file=bpath.name)
-    waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot)
+    waters = select_and_merge(data["areas"], polys, st.boundary, log, bdot, res.review)
     res.stats["bdot_names"] = sum(1 for w in waters if w.name_source == "bdot")
+    res.stats["bdot_names_dropped"] = len(res.review.get("bdot_names_dropped") or [])
     to_ll = inv.transform
     wd = st.ctx.shared.get("wdfeatures")
     res.stats["wikidata"] = match_wikidata(waters, wd, to_ll, log)

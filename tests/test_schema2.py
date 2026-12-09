@@ -138,6 +138,34 @@ def test_bdot_names_rule():
     assert got == {0: ("Staw A", "1")}
 
 
+def test_bdot_name_shadowed_by_big_water():
+    """Nazwa z BDOT należąca do dużej wody obok (Jezioro Zegrzyńskie → staw 1,5 ha) – odrzucona (#5)."""
+    import numpy as np
+    import shapely
+    from rzeki_geo.waters import shadowed_names
+    box = shapely.box
+    g = np.array([box(0, 0, 100, 100),          # 0: staw z nazwą z BDOT „jezioro zegrzyńskie”
+                  box(300, 0, 2300, 2000),      # 1: zalew, inna nazwa „jezioro zegrzyńskie”
+                  box(5000, 0, 5100, 100),      # 2: staw z nazwą z BDOT „staw x”
+                  box(5300, 0, 7300, 2000),     # 3: duża woda o innej nazwie
+                  box(9000, 0, 9100, 100),      # 4: staw „jezioro zegrzyńskie”, duża woda za daleko
+                  box(400, 3000, 450, 3050)], dtype=object)   # 5: woda o tej nazwie, ale mniejsza
+    keys = [{"jezioro zegrzyńskie"}, {"zalew zegrzyński", "jezioro zegrzyńskie"}, {"staw x"}, {"jezioro y"},
+            {"jezioro zegrzyńskie"}, {"jezioro zegrzyńskie"}]
+    got = shadowed_names(g, {0: "jezioro zegrzyńskie", 2: "staw x", 4: "jezioro zegrzyńskie"}, keys)
+    assert got == {0: 1}
+
+
+def test_good_alt_filters_bilingual():
+    from rzeki_geo.marine import bay_name
+    from rzeki_geo.waters import _names, good_alt
+    assert bay_name({"name": "Zatoka Gdańska - Гданьская бухта"}) == ("Zatoka Gdańska", [])
+    assert _names({"name:pl": "Zalew Wiślany", "name": "Zalew Wiślany / Калининградский залив",
+                   "old_name": "Frisches Haff"}) == ("Zalew Wiślany", ["Frisches Haff"])
+    assert good_alt("Jezioro Zegrzyńskie", "Zalew Zegrzyński")
+    assert not good_alt("Staw", "Staw - Teich")
+
+
 # --- etap 1b: część morska ---------------------------------------------------------------------------
 def test_sea_open_water(synthetic_db):
     r = q(synthetic_db, 5600, 1500)

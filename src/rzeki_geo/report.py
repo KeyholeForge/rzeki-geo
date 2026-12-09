@@ -128,7 +128,9 @@ def report_schema2(db: GeoDB, quality: dict, review: dict, out=print, seed: int 
             "(nazwa OSM | QID | etykieta | ha OSM | ha Wikidata):")
         for r in sorted(sample, key=lambda r: r[0] or ""):
             out(f"  {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]}")
-        for key, label in (("area_conflicts", "Powierzchnia Wikidata niezgodna z geometrią (wzięta z OSM)"),
+        for key, label in (("bdot_names_dropped", "Nazwy z BDOT10k odrzucone – nazwa większej wody obok "
+                                                  "(nazwa | ha | większa woda | ha)"),
+                           ("area_conflicts", "Powierzchnia Wikidata niezgodna z geometrią (wzięta z OSM)"),
                            ("dam_year_conflicts", "Zapory: rok – konflikt źródeł (pole puste)"),
                            ("dam_height_conflicts", "Zapory: wysokość – konflikt źródeł > 10 % (pole puste)"),
                            ("dam_qid_same", "Zapory: QID zapory = QID zbiornika (QID pominięty)"),
