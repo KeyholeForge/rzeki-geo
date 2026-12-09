@@ -14,6 +14,8 @@ ta sama nazwa → nazwany → wyższa klasa → zaczyna się w tym węźle → d
     się przy poligonie – także za tamą – i oddalający się od niego);
 (e) koniec odcinka nazwanego ≤ 1 km od początku odcinka o tej samej nazwie (przerwa w rysunku).
 
+Rowy z BDOT10k (``net.bdot``, #7): łata (a), w której koniec albo cel jest rowem BDOT, tylko ≤ ``bdot_gap_m`` (10 m).
+
 Łata, która utworzyłaby cykl, jest odrzucana (bierzemy kolejnego kandydata). Krok (c) – Wikidata P403 – i (d) –
 ręczne ujścia – działają na poziomie cieków (``courses``, ``enrich``).
 """
@@ -117,7 +119,7 @@ TIER_GAP, TIER_COAST, TIER_LAKE, TIER_SAME_NAME = range(4)
 
 def patch_gaps(net: Network, links: Links, *, river_pieces=None, piece_main=None, lakes=None, coast=None,
                gap_m: float = 30.0, coast_m: float = 500.0, lake_m: float = 15.0, same_name_m: float = 1000.0,
-               log=print) -> dict:
+               bdot_gap_m: float = 10.0, log=print) -> dict:
     """Łata luki w miejscu (modyfikuje ``links``).
 
     ``river_pieces``: kawałki poligonów rzecznych (metry), ``piece_main``: indeks głównego odcinka kawałka
@@ -130,7 +132,8 @@ def patch_gaps(net: Network, links: Links, *, river_pieces=None, piece_main=None
     odrzucany i bierzemy następnego.
     """
     stats = {"dead_ends": 0, "gap_line": 0, "gap_poly": 0, "coast": 0, "lake": 0, "same_name": 0,
-             "rejected_cycle": 0}
+             "rejected_cycle": 0, "gap_bdot": 0}
+    bdot = net.bdot
     lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
     tree = STRtree(lines)
     dead = links.dead_ends()
@@ -153,6 +156,8 @@ def patch_gaps(net: Network, links: Links, *, river_pieces=None, piece_main=None
     for p, c, dist in zip(pi, li, d):
         w = int(dead[p]); c = int(c)
         if c == w:
+            continue
+        if (bdot[w] or bdot[c]) and dist > bdot_gap_m:   # rowy BDOT10k: styk ≤ 10 m (#7)
             continue
         same, ok = ok_class(w, c, equal_ok=True)  # ta sama klasa: brak węzła na styku (ranking woli wyższą)
         if ok:
@@ -235,6 +240,8 @@ def patch_gaps(net: Network, links: Links, *, river_pieces=None, piece_main=None
             if tier == TIER_SAME_NAME:
                 key = "same_name"
             stats[key] += 1
+            if bdot[w] or (target >= 0 and bdot[target]):
+                stats["gap_bdot"] += 1
             break
     stats["dead_ends_left"] = len(links.dead_ends())
     log("topologia: " + ", ".join(f"{k}={v}" for k, v in stats.items()))

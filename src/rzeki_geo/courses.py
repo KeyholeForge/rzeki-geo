@@ -723,7 +723,13 @@ def assign_keys(courses: list[Course], net: Network) -> None:
         if c.rel_id is not None:
             cands.append(f"r{c.rel_id}")
         if c.name and c.ways:
-            cands.append(f"w{int(net.way_id[c.ways].min())}")
+            wid = int(net.way_id[c.ways].min())
+            if wid > 0:
+                cands.append(f"w{wid}")
+            else:   # tylko rowy z BDOT10k (ujemne id): klucz z identyfikatora PRNG, inaczej brak (#7)
+                prng = sorted({net.tags[w].get("bdot:prng") for w in c.ways} - {None})
+                if prng:
+                    cands.append(f"p{prng[0]}")
         c.key = next((k for k in cands if k not in used), None)
         if c.key:
             used.add(c.key)

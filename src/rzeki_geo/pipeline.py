@@ -179,11 +179,20 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     fwd, inv = transformers()
     tf = lambda lon, lat: fwd.transform(lon, lat)  # noqa: E731
     net = Network.build(data["ways"], tf)
+    bdot_ditch_stats = None
+    bd_path = Path((options or {}).get("bdot_ditches") or Path((options or {}).get("work", "work")) / "OT_SWRM_L.parquet")
+    if not (options or {}).get("no_bdot_ditches") and bd_path.exists():
+        from . import bdotditch
+        extra, bdot_ditch_stats = bdotditch.prepare(bd_path, net, inv, log)
+        net = Network.build(data["ways"] + extra, tf)
     log(f"sieć: {len(net)} odcinków, {net.length.sum() / 1000:.0f} km ({time.monotonic() - t0:.0f} s)")
     n_names = apply_name_overrides(net, data_dir / "name_overrides.csv", log)
     ctx = E.EnrichContext(net=net, log=log, options={"data": data_dir, **(options or {})},
                           relations=data["relations"])
     mods = E.load_enrichers([e for e in enrichers if isinstance(e, str)]) + [e for e in enrichers if not isinstance(e, str)]
+    if bdot_ditch_stats is not None:
+        ctx.add_source("bdot_ditches", name="BDOT10k OT_SWRM_L (GUGiK)", license="bez licencji (art. 40c ust. 5 PGiK)",
+                       attribution="Źródło: BDOT10k, PRNG – GUGiK", file=bd_path.name)
     E.run_phase(mods, ctx, "net")
 
     if options and options.get("oxbow_as_river"):   # awaryjnie: starorzecza jak przed schematem 2 (D7)
@@ -207,7 +216,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
 
     links = topo_successors(net)
     log(f"następniki topologiczne: {(links.succ >= 0).sum()} ({time.monotonic() - t0:.0f} s)")
-    stats = {"name_overrides": n_names, "topology": patch_gaps(net, links, river_pieces=pieces, piece_main=pmain, lakes=lakes,
+    stats = {"bdot_ditches": bdot_ditch_stats, "name_overrides": n_names, "topology": patch_gaps(net, links, river_pieces=pieces, piece_main=pmain, lakes=lakes,
                                     coast=coast, log=log)}
     log(f"łatanie luk: {time.monotonic() - t0:.0f} s")
 
