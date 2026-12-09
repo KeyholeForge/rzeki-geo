@@ -180,8 +180,10 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     tf = lambda lon, lat: fwd.transform(lon, lat)  # noqa: E731
     net = Network.build(data["ways"], tf)
     bdot_ditch_stats = None
-    bd_path = Path((options or {}).get("bdot_ditches") or Path((options or {}).get("work", "work")) / "OT_SWRM_L.parquet")
-    if not (options or {}).get("no_bdot_ditches") and bd_path.exists():
+    o = options or {}
+    bd_path = o.get("bdot_ditches") or (Path(o["work"]) / "OT_SWRM_L.parquet" if o.get("work") else None)
+    if bd_path is not None and not o.get("no_bdot_ditches") and Path(bd_path).exists():
+        bd_path = Path(bd_path)
         from . import bdotditch
         extra, bdot_ditch_stats = bdotditch.prepare(bd_path, net, inv, log)
         net = Network.build(data["ways"] + extra, tf)

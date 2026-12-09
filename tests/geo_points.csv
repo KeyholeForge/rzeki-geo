@@ -28,7 +28,7 @@ wisla_przekop,54.35524,18.94852,10,card,Wisła,Q548,Wisła → Bałtyk,ujscie_do
 zulawy_row,54.20271,19.09533,10,card,Rów bez nazwy,,,dalszy_bieg_nieustalony,w347473712; izolowana sieć 9 rowów bez nazwy; najbliższy inny ciek 267 m,,
 bieszczady_bezimienny,49.14978,22.45674,10,card,dopływ Wetlina,,Wetlina → Solinka → San → Wisła → Bałtyk,bezimienny_doplyw,w436989198 waterway=stream; Wetlina 3 odcinki w dół,,
 mazowsze_row,51.92413,20.95911,10,card,dopływ Jeziorka,,Jeziorka → Wisła → Bałtyk,bezimienny_doplyw,w1183667585 waterway=ditch; Jeziorka 1 odcinek w dół,,
-brak_wody,51.08000,23.01000,10,none,Marianka,,,brak_w_promieniu;najblizej,"najbliższy ciek Marianka 2,76 km na NNW (azymut 335°); następny inny ciek dalej o >750 m",,
+brak_wody,51.08000,23.01000,10,none,Rów bez nazwy,,,brak_w_promieniu;najblizej,"od rowów BDOT10k (#7): najbliższy rów bez nazwy 1,58 km na SW; wcześniej Marianka 2,76 km na NNW",,
 poza_pl_gorlitz,51.15300,14.97000,10,outside,,,,poza_polska,"Görlitz (DE); 1,77 km od granicy",,
 poza_pl_cesky_tesin,49.74600,18.62000,10,outside,,,,poza_polska,"Czeski Cieszyn (CZ); 0,62 km od granicy",,
 kanal_brodnowski_dolny,52.45006,20.92706,10,card,Kanał Bródnowski Dolny,,Kanał Bródnowski Dolny → Narew → Wisła → Bałtyk,odcinek_pod_prad,dolny odcinek r12664114 narysowany w OSM od Narwi w głąb lądu; ujście z reguły „początek przy cieku do morza”,,
@@ -103,3 +103,4 @@ szukaj_zatoka,,,,search:waters,zatoka,,,wyszukiwarka;morze,"zatoki morskie na po
 duza_woda_bialobrzegi,52.44800,21.06000,10,,,,,duza_woda;woda_pierwsza,"Białobrzegi (Zalew Zegrzyński ok. 230 m, rów bez nazwy 73 m, bliżej staw bez nazwy) – reguła „duża woda” (b), 2026-12-07",water,water.qid=Q184467; cands~Rów bez nazwy
 duza_woda_rudawka,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,duza_woda,nazwany ciek bez dużej wody w pobliżu – reguła (c) bez zmian,course,
 neresl_gorny_bieg,53.39082,22.88451,10,card,Nereśl,Q11790664,Nereśl → Narew → Wisła → Bałtyk,poprawka_nazwy,"górny bieg (OSM: „Nareśl”, way 514515531) – name_overrides.csv, 2026-12-09",course,
+tobolice_row_bdot,53.04439,21.57930,10,list,dopływ Narew,,Narew → Wisła → Bałtyk,rowy_bdot,"rów z BDOT10k OT_SWRM_L 45 m (brak w OSM; zgłoszenie z terenu 2026-12-08, #7); drugi rów BDOT 64 m",,
