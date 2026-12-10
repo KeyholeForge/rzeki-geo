@@ -241,8 +241,9 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
     alts: list[str] = []
     way_alts: Counter = Counter()  # nazwy alternatywne odcinków z długością
     for w, L in zip(ws, lens):
-        if w not in gap_ways:   # przepust bez nazwy (rów, odcinek podziemny) nie zmienia rodzaju cieku
-            kl[net.kind[w]] += L
+        if w in gap_ways:   # przepust bez nazwy (rów, odcinek podziemny) nie zmienia rodzaju ani tożsamości cieku
+            continue
+        kl[net.kind[w]] += L
         if net.name[w]:
             nl[net.name[w]] += L
             name_srcs[norm_name(net.name[w])].add(net.name_src[w])

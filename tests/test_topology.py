@@ -186,12 +186,15 @@ def test_unnamed_culvert_inside_named_course_is_part_of_it():
 def test_culvert_with_smaller_osm_id_does_not_change_key():
     net = net_of(
         W(50, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Potok"),
-        W(10, [2, 3], [(1000, 0), (1020, 0)], waterway="stream", tunnel="culvert"),
-        W(60, [3, 4], [(1020, 0), (2000, 0)], waterway="stream", name="Potok"),
+        W(10, [2, 3], [(1000, 0), (1300, 0)], waterway="stream", tunnel="culvert", wikidata="Q99",
+          loc_name="Rura"),
+        W(60, [3, 4], [(1300, 0), (2000, 0)], waterway="stream", name="Potok"),
     )
     links, cs, course_of = _courses(net)
     potok = cs[course_of[idx(net, 50)]]
     assert course_of[idx(net, 10)] == potok.id
+    # tagi przepustu nie zmieniają tożsamości cieku
+    assert not potok.osm_wikidata and "Rura" not in potok.alt_names
     C.assign_keys(cs, net)
     assert potok.key == "w50"
 
