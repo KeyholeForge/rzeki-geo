@@ -351,6 +351,24 @@ def test_reversed_rule_unnamed_only_with_shared_start_node():
     assert [f["name"] for f in found] == [None]
 
 
+def test_reversed_rule_unnamed_two_targets_stays_unresolved():
+    """#20: węzeł, z którego wychodzą dwa różne cieki płynące do morza – niejednoznaczny, bez ujścia."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [20, 21], [(5000, 0), (6000, 0)], waterway="river", name="Q"),
+        W(3, [10, 2], [(1000, 1000), (1000, 0)], waterway="stream"),            # do R
+        W(4, [10, 21], [(1000, 1000), (6000, 0)], waterway="stream"),           # do Q
+        W(5, [10, 11], [(1000, 1000), (2000, 2000)], waterway="stream"),        # ślepy koniec 11
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    for w in (1, 2):
+        cs[course_of[idx(net, w)]].mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    C.apply_reversed_rule(net, cs, course_of, lines, log=quiet)
+    assert cs[course_of[idx(net, 5)]].mouth_id is None
+
+
 def test_unnamed_river_piece_does_not_join_ditch():
     """#20: bezimienny odcinek rzeki nie łączy się z dłuższym rowem powyżej (rodzaj z długości dałby „rów”)."""
     net = net_of(

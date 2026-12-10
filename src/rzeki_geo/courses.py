@@ -239,8 +239,9 @@ def build_courses(net: Network, links: Links, relations: list[dict], log=print) 
 
 
 def _upstream_length(n: int, edge: list[tuple[int, int]], length: np.ndarray) -> np.ndarray:
-    """Długość biegu w górę (odcinek + wszystkie jego dopływy) w lesie krawędzi ``w → s``; odcinki w cyklu –
-    tylko własna długość."""
+    """Długość biegu w górę (odcinek + wszystkie jego dopływy) po krawędziach ``w → s`` (sortowanie
+    topologiczne). Cykl (błąd rysunku) przerywa sumowanie: odcinki w nim i poniżej mają tylko to, co do nich
+    dopłynęło spoza cyklu – wystarcza do wyboru głównego dopływu."""
     up = np.asarray(length, dtype=float).copy()
     indeg = np.zeros(n, dtype=np.int64)
     succ = np.full(n, -1, dtype=np.int64)
@@ -635,45 +636,15 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
     sea = {}
 
     def to_sea(cid: int) -> bool:
-        if cid not in sea:
-            sea[cid] = reaches_sea(courses, cid)
-        return sea[cid]
-
-    # cieki bezimienne – tylko wersja ścisła (#20): początek w węźle OSM, z którego wychodzi odcinek cieku
-    # płynącego do morza (dwie linie z jednego węzła, jedna ślepa – rysunek pod prąd); kierunek rowów BDOT10k
-    # jest wyprowadzany z sieci, więc sam styk ≤ tol_m byłby za szeroki
-    def sources_of(c):
-        last_nodes = {int(net.nodes[w][-1]) for w in c.ways}
-        return [w for w in c.ways if int(net.nodes[w][0]) not in last_nodes]
-
-    unnamed = [c for c in courses if not c.foreign and c.name is None and c.mouth_id is None and c.ways]
-    src_nodes = {int(net.nodes[w][0]) for c in unnamed for w in sources_of(c)}
-    starts_at: dict[int, set] = defaultdict(set)
-    for w in range(len(net)):
-        nd = int(net.nodes[w][0])
-        if nd in src_nodes:
-            starts_at[nd].add(int(course_of[w]))
+        # zapamiętujemy tylko „płynie do morza” – ciek bez ujścia może je dostać w trakcie reguły
+        if cid in sea:
+            return True
+        if reaches_sea(courses, cid):
+            sea[cid] = True
+            return True
+        return False
 
     found = []
-    for c in unnamed:
-        targets = {}
-        for w in sources_of(c):
-            if zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones):
-                continue
-            for t in starts_at.get(int(net.nodes[w][0]), ()):
-                if t != c.id and t not in targets and to_sea(t) and not _reaches(courses, t, c.id):
-                    targets[t] = (0.0, w)
-        targets = {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
-        if len(targets) != 1:
-            continue
-        (t, (d, w)), = targets.items()
-        c.mouth_id, c.mouth_source = t, "reversed"
-        lon, lat = net.lonlat[w][0]
-        found.append({"course": c.id, "name": None, "target": t, "target_name": courses[t].name,
-                      "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
-                      "distance_m": 0.0})
-    n_unnamed = len(found)
-
     for c in courses:
         if c.foreign or c.name is None or c.mouth_id is not None or not c.ways:
             continue
@@ -702,6 +673,41 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
         found.append({"course": c.id, "name": c.name, "target": t, "target_name": courses[t].name,
                       "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
                       "distance_m": round(d, 1)})
+
+    # cieki bezimienne – tylko wersja ścisła (#20): początek w węźle OSM, z którego wychodzi odcinek cieku
+    # płynącego do morza (dwie linie z jednego węzła, jedna ślepa – rysunek pod prąd); kierunek rowów BDOT10k
+    # jest wyprowadzany z sieci, więc sam styk ≤ tol_m byłby za szeroki
+    def sources_of(c):
+        last_nodes = {int(net.nodes[w][-1]) for w in c.ways}
+        return [w for w in c.ways if int(net.nodes[w][0]) not in last_nodes]
+
+    unnamed = [c for c in courses if not c.foreign and c.name is None and c.mouth_id is None and c.ways]
+    src_nodes = {int(net.nodes[w][0]) for c in unnamed for w in sources_of(c)}
+    starts_at: dict[int, set] = defaultdict(set)
+    for w in range(len(net)):
+        nd = int(net.nodes[w][0])
+        if nd in src_nodes:
+            starts_at[nd].add(int(course_of[w]))
+
+    n_named = len(found)
+    for c in unnamed:
+        targets = {}
+        for w in sources_of(c):
+            if zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones):
+                continue
+            for t in starts_at.get(int(net.nodes[w][0]), ()):
+                if t != c.id and t not in targets and to_sea(t) and not _reaches(courses, t, c.id):
+                    targets[t] = (0.0, w)
+        targets = {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
+        if len(targets) != 1:
+            continue
+        (t, (d, w)), = targets.items()
+        c.mouth_id, c.mouth_source = t, "reversed"
+        lon, lat = net.lonlat[w][0]
+        found.append({"course": c.id, "name": None, "target": t, "target_name": courses[t].name,
+                      "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
+                      "distance_m": 0.0})
+    n_unnamed = len(found) - n_named
     log(f"odcinki pod prąd: {len(found) - n_unnamed} cieków z ujściem z reguły „początek przy cieku do morza”, "
         f"bezimiennych (wspólny węzeł początkowy) {n_unnamed}")
     return found
