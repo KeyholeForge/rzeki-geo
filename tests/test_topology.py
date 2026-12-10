@@ -409,6 +409,7 @@ def test_merge_reversed_unnamed_into_unnamed_target():
     assert list(net.nodes[idx(net, 4)]) == [12, 11] and list(net.nodes[idx(net, 3)]) == [11, 10]
     assert links.succ[idx(net, 4)] == idx(net, 3) and links.succ[idx(net, 3)] == idx(net, 2)
     assert t.length_m == 3000
+    assert links.succ[idx(net, 5)] == idx(net, 3)   # rów wpada w węźle 11, gdzie teraz zaczyna się W3
     # cel z nazwą
     s = cs[course_of[idx(net, 6)]]
     other = cs[course_of[idx(net, 7)]]

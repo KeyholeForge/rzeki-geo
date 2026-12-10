@@ -747,6 +747,10 @@ def merge_reversed_unnamed(net: Network, links: Links, courses: list[Course], co
             seen.add(x)
             path.append(x)
             x = int(links.succ[x])
+        if x >= 0:      # ścieżka nie kończy się ślepo (wyjście do innego cieku, cykl) – bez scalania
+            continue
+        pset = set(path)
+        feeders = [int(w) for w in np.flatnonzero(np.isin(links.succ, path)) if int(w) not in pset]
         for w in path:
             net.nodes[w] = net.nodes[w][::-1].copy()
             net.xy[w] = net.xy[w][::-1].copy()
@@ -755,21 +759,31 @@ def merge_reversed_unnamed(net: Network, links: Links, courses: list[Course], co
         for a, b in zip(path[1:], path[:-1]):
             links.succ[a] = b
         links.succ[path[0]] = into
+        # odcinki wpadające do ścieżki: następnik to odcinek ścieżki, który teraz zawiera ich ostatni węzeł
+        # (nie jako swój koniec); w węźle wspólnym – odcinek celu
+        for w in feeders:
+            nd = int(net.nodes[w][-1])
+            cand = [p for p in path if nd in net.nodes[p][:-1]]
+            if cand:
+                links.succ[w] = next((p for p in cand if int(net.nodes[p][0]) == nd), cand[0])
+            elif nd == shared:
+                links.succ[w] = into
         for w in c.ways:
             course_of[w] = t.id
         t.ways = list(t.ways) + list(c.ways)
         t.gap_ways |= c.gap_ways
         t.length_m += c.length_m
-        kl = Counter()
-        for w in t.ways:
-            if w not in t.gap_ways:
-                kl[net.kind[w]] += float(net.length[w])
-        t.kind = max(kl, key=kl.get)
+        if t.rel_id is None:    # rodzaj relacji pochodzi z jej tagu `waterway`
+            kl = Counter()
+            for w in t.ways:
+                if w not in t.gap_ways:
+                    kl[net.kind[w]] += float(net.length[w])
+            t.kind = max(kl, key=kl.get)
         for o in courses:
             if o.mouth_id == c.id:
                 o.mouth_id = t.id
         c.ways, c.gap_ways, c.length_m = [], set(), 0.0
-        c.mouth_id, c.mouth_source, c.exit_way, c.merged_into = None, None, None, t.id
+        c.mouth_id, c.mouth_source, c.exit_way, c.alt_exit, c.merged_into = None, None, None, None, t.id
         merged += 1
     if merged:
         net._nidx = None
