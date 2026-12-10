@@ -70,9 +70,12 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
 2. **Cieki** (`courses.py`): (1) relacja `type=waterway` – członkowie z rolą `""`, `main_stream`, `side_stream`
    (bez `tributary`; odcinek z własnym tagiem `wikidata` innym niż relacji to osobny ciek); (2) spójne ciągi
    odcinków o tej samej nazwie (`name:pl`, potem `name`) – rozdziela homonimy; ciągi łączą się też przez łaty
-   luk i krótkie wtrącenia innego cieku (śluza, bezimienny kawałek; ≤ 30 odcinków, ≤ 3 km); (3) bez nazwy:
-   drzewa spływu – bezimienny odcinek łączy się z następnikiem tego samego rodzaju i też bez nazwy, więc każdy
-   taki ciek ma jedno wyjście.
+   luk i krótkie wtrącenia innego cieku (śluza, bezimienny kawałek; ≤ 30 odcinków, ≤ 3 km) – bezimienne
+   odcinki wtrącenia spoza relacji (przepust bez tagu `name`) wchodzą do cieku, ale nie zmieniają jego klucza
+   ani rodzaju, a nazwane (śluza z własną nazwą) zostają osobnym ciekiem (#18; na wyciągu z 2026-12-04:
+   6719 odcinków, 693 km, mediana 10 m); (3) bez nazwy: drzewa spływu – bezimienny odcinek łączy się
+   z następnikiem tego samego rodzaju i też bez nazwy (bez odcinków wtrąceń – rów wpadający do przepustu jest
+   dopływem cieku), więc każdy taki ciek ma jedno wyjście.
 3. **Topologia** (`topology.py`, `courses.py`). Kierunek = kierunek rysunku OSM. Następnik odcinka to odcinek
    zawierający jego ostatni węzeł: ta sama nazwa → nazwany → wyższa klasa (rzeka > kanał > strumień >
    rów odwadniający > rów). Łatanie luk dla końców bez następnika, od najpewniejszych:

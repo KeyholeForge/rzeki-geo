@@ -159,6 +159,43 @@ def test_detour_through_lock_is_internal():
     assert C.break_course_cycles(cs) == 0
 
 
+def test_unnamed_culvert_inside_named_course_is_part_of_it():
+    # #18: Kanał → przepust bez nazwy → Kanał → Rzeka; rów wpada do przepustu, śluza z nazwą zostaje osobno
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="drain", name="Kanał"),
+        W(2, [2, 3], [(1000, 0), (1030, 0)], waterway="ditch", tunnel="culvert"),
+        W(3, [3, 4], [(1030, 0), (2000, 0)], waterway="drain", name="Kanał"),
+        W(4, [4, 5], [(2000, 0), (2100, 0)], waterway="drain", name="Śluza"),
+        W(5, [5, 6], [(2100, 0), (3000, 0)], waterway="drain", name="Kanał"),
+        W(6, [6, 7], [(3000, 0), (4000, 0)], waterway="river", name="Rzeka"),
+        W(7, [20, 3], [(1030, 500), (1030, 0)], waterway="ditch"),
+        W(8, [21, 20], [(1030, 900), (1030, 500)], waterway="ditch"),
+    )
+    links, cs, course_of = _courses(net)
+    kanal = cs[course_of[idx(net, 1)]]
+    assert {course_of[idx(net, w)] for w in (2, 3, 5)} == {kanal.id}
+    assert kanal.kind == "drain" and kanal.gap_ways == {idx(net, 2)}
+    assert course_of[idx(net, 4)] != kanal.id          # śluza z własną nazwą – osobny ciek
+    row = cs[course_of[idx(net, 7)]]
+    assert row.id != kanal.id and course_of[idx(net, 8)] == row.id and row.name is None
+    assert row.mouth_id == kanal.id and cs[kanal.mouth_id].name == "Rzeka"
+    C.assign_keys(cs, net)
+    assert kanal.key == "w1"
+
+
+def test_culvert_with_smaller_osm_id_does_not_change_key():
+    net = net_of(
+        W(50, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Potok"),
+        W(10, [2, 3], [(1000, 0), (1020, 0)], waterway="stream", tunnel="culvert"),
+        W(60, [3, 4], [(1020, 0), (2000, 0)], waterway="stream", name="Potok"),
+    )
+    links, cs, course_of = _courses(net)
+    potok = cs[course_of[idx(net, 50)]]
+    assert course_of[idx(net, 10)] == potok.id
+    C.assign_keys(cs, net)
+    assert potok.key == "w50"
+
+
 def test_hints_overrides_polder_and_cycles():
     net = net_of(
         W(1, [1, 2], [(0, 0), (1000, 0)], waterway="ditch"),
