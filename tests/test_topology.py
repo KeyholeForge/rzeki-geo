@@ -378,3 +378,38 @@ def test_unnamed_river_piece_does_not_join_ditch():
     )
     links, cs, course_of = _courses(net)
     assert course_of[idx(net, 1)] != course_of[idx(net, 2)]
+
+
+def test_merge_reversed_unnamed_into_unnamed_target():
+    """#22 (Tobolice): bezimienny potok pod prąd wchodzi do bezimiennego celu; ścieżka do ślepego końca
+    zostaje odwrócona, dopływ potoku uchodzi do celu; cel z nazwą – bez scalania."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [10, 2], [(1000, 1000), (1000, 0)], waterway="stream"),            # potok do R
+        W(3, [10, 11], [(1000, 1000), (1000, 2000)], waterway="stream"),        # pod prąd
+        W(4, [11, 12], [(1000, 2000), (1000, 3000)], waterway="stream"),        # pod prąd, ślepy koniec 12
+        W(5, [20, 11], [(1500, 2000), (1000, 2000)], waterway="ditch"),         # rów do potoku pod prąd
+        # potok pod prąd zaczynający się na nazwanym strumieniu S – zostaje osobno
+        W(6, [30, 3], [(2000, 1000), (2000, 0)], waterway="stream", name="S"),
+        W(7, [30, 31], [(2000, 1000), (2500, 2000)], waterway="stream"),
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    cs[course_of[idx(net, 1)]].mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    found = C.apply_reversed_rule(net, cs, course_of, lines, log=quiet)
+    old = cs[course_of[idx(net, 3)]]
+    ditch = cs[course_of[idx(net, 5)]]
+    assert ditch.mouth_id == old.id
+    assert C.merge_reversed_unnamed(net, links, cs, course_of, found, log=quiet) == 1
+    t = cs[course_of[idx(net, 2)]]
+    assert course_of[idx(net, 3)] == course_of[idx(net, 4)] == t.id
+    assert old.merged_into == t.id and not old.ways
+    assert ditch.mouth_id == t.id
+    assert list(net.nodes[idx(net, 4)]) == [12, 11] and list(net.nodes[idx(net, 3)]) == [11, 10]
+    assert links.succ[idx(net, 4)] == idx(net, 3) and links.succ[idx(net, 3)] == idx(net, 2)
+    assert t.length_m == 3000
+    # cel z nazwą
+    s = cs[course_of[idx(net, 6)]]
+    other = cs[course_of[idx(net, 7)]]
+    assert other.mouth_id == s.id and other.merged_into is None

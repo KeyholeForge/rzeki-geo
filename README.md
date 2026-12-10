@@ -99,7 +99,9 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    `mouth_source='reversed'`; typowo dolny odcinek narysowany w OSM od rzeki w głąb lądu, np. Kanał Bródnowski
    Dolny; lista z linkami do OSM w `rzeki-geo report` – po poprawie kierunku w OSM reguła przestaje być potrzebna;
    ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM, z którego wychodzi odcinek cieku płynącego do
-   morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20),
+   morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20; gdy cel też jest
+   bez nazwy – oba strumienie albo rowy – ciek pod prąd staje się częścią celu, a jego ścieżka od węzła
+   wspólnego do ślepego końca zostaje odwrócona, #22),
    **wyjście zapasowe** (gdy główne wyjście cieku wciąż bez ujścia to ślepy koniec – zwykle górny odcinek narysowany
    pod prąd – ujściem jest największe wyjście, które prowadzi do innego cieku, np. Sowina → Barycz; bez cykli,
    z regułą Żuław),

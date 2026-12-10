@@ -76,7 +76,8 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
                      else "rów z BDOT10k (kierunek z sieci)")
             out(f"  {r['name']} → {r['target_name'] or '(bez nazwy)'}: {where}  ({r['lat']}, {r['lon']})")
     if etl.get("reversed_unnamed"):
-        out(f"Bezimienne cieki pod prąd (wspólny węzeł początkowy z ciekiem do morza): {etl['reversed_unnamed']}")
+        out(f"Bezimienne cieki pod prąd (wspólny węzeł początkowy z ciekiem do morza): {etl['reversed_unnamed']}, "
+            f"wchłonięte przez bezimienny cel: {etl.get('reversed_merged', 0)}")
     bd = etl.get("bdot_ditches")
     if bd:
         out(f"Rowy z BDOT10k (OT_SWRM_L): {json.dumps(bd, ensure_ascii=False)}")

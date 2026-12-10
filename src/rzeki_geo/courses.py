@@ -70,6 +70,7 @@ class Course:
     foreign: bool = False                 # ciek spoza danych OSM (np. Łaba) z data/foreign_courses.csv
     key: str | None = None
     gap_ways: set[int] = field(default_factory=set)  # bezimienne odcinki wtrąceń (przepusty) – bez wpływu na klucz i rodzaj
+    merged_into: int | None = None        # ciek wchłonięty przez inny (bezimienny pod prąd, #22) – nie trafia do bazy
 
 
 # --------------------------------------------------------------------------------------------------
@@ -711,6 +712,69 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
     log(f"odcinki pod prąd: {len(found) - n_unnamed} cieków z ujściem z reguły „początek przy cieku do morza”, "
         f"bezimiennych (wspólny węzeł początkowy) {n_unnamed}")
     return found
+
+
+def merge_reversed_unnamed(net: Network, links: Links, courses: list[Course], course_of: np.ndarray,
+                           found: list[dict], log=print) -> int:
+    """Bezimienny ciek pod prąd (z ``apply_reversed_rule``) z bezimiennym celem – oba strumienie/rowy – staje się
+    częścią celu (#22): odcinki, ``course_of`` i ujścia wskazujące na niego przechodzą do celu, a ścieżka od
+    węzła wspólnego z celem do ślepego końca zostaje odwrócona (węzły, geometria, następniki), żeby kolejne
+    kroki i „w górę / w dół” liczyły się z biegiem wody. Odgałęzienia zostają bez zmian."""
+    idx_of = {int(net.way_id[w]): w for c in courses if c.ways for w in c.ways} if found else {}
+
+    def final(cid: int) -> int:
+        while courses[cid].merged_into is not None:
+            cid = courses[cid].merged_into
+        return cid
+
+    merged = 0
+    for f in found:
+        if f["name"] is not None:
+            continue
+        c = courses[final(f["course"])]
+        t = courses[final(f["target"])]
+        if (c.id == t.id or c.name is not None or t.name is not None or c.foreign or t.foreign
+                or c.kind not in SMALL_KINDS or t.kind not in SMALL_KINDS):
+            continue
+        head = idx_of.get(f["way_id"])
+        if head is None or course_of[head] != c.id:
+            continue
+        shared = int(net.nodes[head][0])
+        into = next((w for w in t.ways if int(net.nodes[w][0]) == shared), -1)
+        # ścieżka rysunku od węzła wspólnego do ślepego końca
+        path, seen, x = [], set(), head
+        while x >= 0 and course_of[x] == c.id and x not in seen:
+            seen.add(x)
+            path.append(x)
+            x = int(links.succ[x])
+        for w in path:
+            net.nodes[w] = net.nodes[w][::-1].copy()
+            net.xy[w] = net.xy[w][::-1].copy()
+            if net.lonlat is not None:
+                net.lonlat[w] = net.lonlat[w][::-1].copy()
+        for a, b in zip(path[1:], path[:-1]):
+            links.succ[a] = b
+        links.succ[path[0]] = into
+        for w in c.ways:
+            course_of[w] = t.id
+        t.ways = list(t.ways) + list(c.ways)
+        t.gap_ways |= c.gap_ways
+        t.length_m += c.length_m
+        kl = Counter()
+        for w in t.ways:
+            if w not in t.gap_ways:
+                kl[net.kind[w]] += float(net.length[w])
+        t.kind = max(kl, key=kl.get)
+        for o in courses:
+            if o.mouth_id == c.id:
+                o.mouth_id = t.id
+        c.ways, c.gap_ways, c.length_m = [], set(), 0.0
+        c.mouth_id, c.mouth_source, c.exit_way, c.merged_into = None, None, None, t.id
+        merged += 1
+    if merged:
+        net._nidx = None
+    log(f"bezimienne cieki pod prąd wchłonięte przez bezimienny cel: {merged}")
+    return merged
 
 
 def apply_alt_exit_rule(net: Network, links: Links, courses: list[Course], course_of: np.ndarray, zones=(),

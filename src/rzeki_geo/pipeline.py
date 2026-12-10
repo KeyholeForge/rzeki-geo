@@ -237,6 +237,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     stats["reversed"] = sum(1 for r in reversed_ if r["name"])
     stats["reversed_unnamed"] = len(reversed_) - stats["reversed"]
     stats["reversed_list"] = [r for r in reversed_ if r["name"]]   # bezimiennych za dużo na listę w raporcie
+    stats["reversed_merged"] = C.merge_reversed_unnamed(net, links, courses, course_of, reversed_, log)
     stats["alt_exits"] = C.apply_alt_exit_rule(net, links, courses, course_of, zones, log)
     stats["connectors_skipped"] = C.skip_connectors(
         courses, C.load_connectors(data_dir / "chain_connectors.csv", locator, log))
