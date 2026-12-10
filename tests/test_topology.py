@@ -302,3 +302,61 @@ def test_name_overrides(tmp_path):
     assert net.name[idx(net, 10)] == "Nereśl" and net.name_src[idx(net, 10)] == "osm"
     assert net.key[idx(net, 10)] == net.key[idx(net, 11)]
     assert apply_name_overrides(net, tmp_path / "brak.csv", quiet) == 0
+
+
+def test_unnamed_tree_crosses_kind_change_along_main_stem():
+    """#20: przepust `ditch` w rowie `drain` i rów, który niżej oznaczono jako `stream`, nie tną cieku;
+    krótszy dopływ innego rodzaju zostaje osobno."""
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (1000, 0)], waterway="drain"),
+        W(2, [2, 3], [(1000, 0), (1010, 0)], waterway="ditch", tunnel="culvert"),
+        W(3, [3, 4], [(1010, 0), (2000, 0)], waterway="drain"),
+        W(4, [4, 5], [(2000, 0), (3000, 0)], waterway="ditch"),
+        # dopływ `stream` do węzła 5 dłuższy niż cały rów – główną linią jest on, rów zostaje dopływem
+        W(5, [10, 5], [(3000, 4000), (3000, 0)], waterway="stream"),
+        W(6, [5, 6], [(3000, 0), (4000, 0)], waterway="stream"),
+        # krótki potok do węzła 4 – dopływ innego rodzaju, osobny ciek
+        W(7, [20, 4], [(2000, 100), (2000, 0)], waterway="stream"),
+        W(8, [6, 7], [(4000, 0), (5000, 0)], waterway="river", name="Rzeka"),
+    )
+    links, cs, course_of = _courses(net)
+    rows = course_of[idx(net, 1)]
+    assert all(course_of[idx(net, w)] == rows for w in (2, 3, 4))
+    assert course_of[idx(net, 7)] != rows
+    s = course_of[idx(net, 5)]
+    assert course_of[idx(net, 6)] == s and s != rows
+    assert cs[rows].mouth_id == s
+
+
+def test_reversed_rule_unnamed_only_with_shared_start_node():
+    """#20 (Tobolice): bezimienny potok narysowany pod prąd – zaczyna się w węźle, z którego wychodzi
+    potok płynący do rzeki, i kończy się ślepo w polu."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [10, 2], [(1000, 1000), (1000, 0)], waterway="stream"),            # potok do R
+        W(3, [10, 11], [(1000, 1000), (2000, 2000)], waterway="stream"),        # pod prąd, ślepy koniec 11
+        # rów zaczynający się 15 m od potoku (bez wspólnego węzła) – bez zmian, zostaje nieustalony
+        W(4, [20, 21], [(1015, 1500), (1500, 2500)], waterway="ditch"),
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    r = cs[course_of[idx(net, 1)]]
+    r.mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    found = C.apply_reversed_rule(net, cs, course_of, lines, log=quiet)
+    s, rev, d = (cs[course_of[idx(net, w)]] for w in (2, 3, 4))
+    assert s.mouth_id == r.id
+    assert rev.mouth_id == s.id and rev.mouth_source == "reversed"
+    assert d.mouth_id is None
+    assert [f["name"] for f in found] == [None]
+
+
+def test_unnamed_river_piece_does_not_join_ditch():
+    """#20: bezimienny odcinek rzeki nie łączy się z dłuższym rowem powyżej (rodzaj z długości dałby „rów”)."""
+    net = net_of(
+        W(1, [1, 2], [(0, 0), (5000, 0)], waterway="ditch"),
+        W(2, [2, 3], [(5000, 0), (6000, 0)], waterway="river"),
+        W(3, [3, 4], [(6000, 0), (7000, 0)], waterway="river", name="Rzeka"),
+    )
+    links, cs, course_of = _courses(net)
+    assert course_of[idx(net, 1)] != course_of[idx(net, 2)]

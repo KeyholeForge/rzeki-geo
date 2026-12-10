@@ -74,8 +74,10 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    odcinki wtrącenia spoza relacji (przepust bez tagu `name`) wchodzą do cieku, ale nie zmieniają jego klucza
    ani rodzaju, a nazwane (śluza z własną nazwą) zostają osobnym ciekiem (#18; na wyciągu z 2026-12-04:
    6719 odcinków, 693 km, mediana 10 m); (3) bez nazwy: drzewa spływu – bezimienny odcinek łączy się
-   z następnikiem tego samego rodzaju i też bez nazwy (bez odcinków wtrąceń – rów wpadający do przepustu jest
-   dopływem cieku), więc każdy taki ciek ma jedno wyjście.
+   z bezimiennym następnikiem tego samego rodzaju, a innego rodzaju tylko jako jego główny dopływ (najdłuższy
+   bieg w górę) – przepust `ditch` w rowie `drain` nie tnie cieku, krótszy dopływ innego rodzaju zostaje osobnym
+   ciekiem; tylko między strumieniami, rowami i rowami odwadniającymi (#20); bez odcinków wtrąceń – rów wpadający do przepustu jest dopływem cieku; każdy taki ciek ma
+   jedno wyjście.
 3. **Topologia** (`topology.py`, `courses.py`). Kierunek = kierunek rysunku OSM. Następnik odcinka to odcinek
    zawierający jego ostatni węzeł: ta sama nazwa → nazwany → wyższa klasa (rzeka > kanał > strumień >
    rów odwadniający > rów). Łatanie luk dla końców bez następnika, od najpewniejszych:
@@ -95,7 +97,9 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    bez ujścia, którego początek leży ≤ 20 m od dokładnie jednego cieku płynącego do morza – dopływ uchodzący do
    tego cieku w tym samym miejscu się nie liczy – dostaje go jako ujście –
    `mouth_source='reversed'`; typowo dolny odcinek narysowany w OSM od rzeki w głąb lądu, np. Kanał Bródnowski
-   Dolny; lista z linkami do OSM w `rzeki-geo report` – po poprawie kierunku w OSM reguła przestaje być potrzebna),
+   Dolny; lista z linkami do OSM w `rzeki-geo report` – po poprawie kierunku w OSM reguła przestaje być potrzebna;
+   ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM, z którego wychodzi odcinek cieku płynącego do
+   morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20),
    **wyjście zapasowe** (gdy główne wyjście cieku wciąż bez ujścia to ślepy koniec – zwykle górny odcinek narysowany
    pod prąd – ujściem jest największe wyjście, które prowadzi do innego cieku, np. Sowina → Barycz; bez cykli,
    z regułą Żuław),
