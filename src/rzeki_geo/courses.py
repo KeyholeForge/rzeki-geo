@@ -6,8 +6,11 @@ Cieki powstają w kolejności:
 2. spójne (wspólny węzeł) ciągi odcinków o tej samej nazwie – rozdziela homonimy; ciąg dotykający relacji
    o tej samej nazwie dołącza do niej; ciągi tej samej nazwy połączone łatą (a)/(b)/(e) albo krótkim
    wtrąceniem innego cieku (śluza, bezimienny kawałek; ≤ 30 odcinków i ≤ 3 km w dół) też się łączą;
+   bezimienne odcinki takiego wtrącenia (przepust bez tagu ``name``) wchodzą do cieku (``gap_ways``, #18),
+   nazwane (śluza z własną nazwą) zostają osobnym ciekiem;
 3. odcinki bez nazwy: drzewa spływu – bezimienny odcinek łączy się ze swoim następnikiem, jeśli ten też
-   jest bezimienny i tego samego rodzaju. Każdy taki ciek ma więc jedno wyjście.
+   jest bezimienny i tego samego rodzaju (bez odcinków wchłoniętych w kroku 2 – rów wpadający do przepustu
+   jest dopływem cieku). Każdy taki ciek ma więc jedno wyjście.
 
 Ujście cieku (``mouth``) wyznacza wyjście „główne”: to, do którego spływa największa długość cieku
 (po następnikach wewnątrz cieku). Cel wyjścia to ciek następnika albo morze. Potem ``finalize`` stosuje
@@ -66,6 +69,7 @@ class Course:
     hints: list[MouthHint] = field(default_factory=list)
     foreign: bool = False                 # ciek spoza danych OSM (np. Łaba) z data/foreign_courses.csv
     key: str | None = None
+    gap_ways: set[int] = field(default_factory=set)  # bezimienne odcinki wtrąceń (przepusty) – bez wpływu na klucz i rodzaj
 
 
 # --------------------------------------------------------------------------------------------------
@@ -168,28 +172,35 @@ def build_courses(net: Network, links: Links, relations: list[dict], log=print) 
         if s >= 0 and can_join_named(int(w), s):
             uf.union(int(w), s)
 
-    # ... i przez krótkie wtrącenia (śluza o własnej nazwie, bezimienny kawałek): ≤ 30 odcinków i ≤ 3 km
+    # ... i przez krótkie wtrącenia (śluza o własnej nazwie, bezimienny kawałek): ≤ 30 odcinków i ≤ 3 km;
+    # bezimienne odcinki spoza relacji ze ścieżki (przepusty bez nazwy) dołączają do cieku (#18)
+    gap = np.zeros(n, dtype=bool)
     for w in range(n):
         k = net.key[w]
         s = int(links.succ[w])
         if k is None or s < 0 or net.key[s] == k:
             continue
-        x, steps, dist = s, 0, 0.0
+        x, steps, dist, path = s, 0, 0.0, []
         while x >= 0 and steps < 30 and dist < 3000.0:
             if net.key[x] == k:
                 if can_join_named(w, x):
                     uf.union(w, x)
+                    for p in path:
+                        if net.key[p] is None and in_rel[p] < 0 and not gap[p]:
+                            gap[p] = True
+                            uf.union(w, p)
                 break
+            path.append(x)
             dist += net.length[x]
             x = int(links.succ[x])
             steps += 1
 
-    # 3. bezimienne: drzewa spływu tego samego rodzaju
+    # 3. bezimienne: drzewa spływu tego samego rodzaju (bez odcinków wtrąceń z kroku 2)
     for w in range(n):
-        if net.key[w] is not None or in_rel[w] >= 0:
+        if net.key[w] is not None or in_rel[w] >= 0 or gap[w]:
             continue
         s = int(links.succ[w])
-        if s >= 0 and net.key[s] is None and in_rel[s] < 0 and net.kind[s] == net.kind[w]:
+        if s >= 0 and net.key[s] is None and in_rel[s] < 0 and not gap[s] and net.kind[s] == net.kind[w]:
             uf.union(w, s)
 
     roots = np.fromiter((uf.find(i) for i in range(n)), dtype=np.int64, count=n)
@@ -203,9 +214,11 @@ def build_courses(net: Network, links: Links, relations: list[dict], log=print) 
     for cid in range(len(uniq)):
         ws = groups[cid]
         rid = int(uf.rel[uniq[cid]])
-        courses.append(_make_course(net, cid, ws, rid if rid >= 0 else None, rel_info.get(rid)))
+        c = _make_course(net, cid, ws, rid if rid >= 0 else None, rel_info.get(rid), gap)
+        courses.append(c)
     log(f"cieki: {len(courses)} (z relacji {sum(c.rel_id is not None for c in courses)}, "
-        f"nazwanych {sum(c.name is not None for c in courses)})")
+        f"nazwanych {sum(c.name is not None for c in courses)}); bezimienne odcinki wtrąceń w ciekach: "
+        f"{int(gap.sum())} ({net.length[gap].sum() / 1000:.0f} km)")
     return courses, course_of
 
 
@@ -216,8 +229,10 @@ def _split(v: str | None) -> list[str]:
     return [x.strip() for x in v.split(";")] if v else []
 
 
-def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: dict | None) -> Course:
+def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: dict | None,
+                 gap: np.ndarray | None = None) -> Course:
     lens = net.length[ws]
+    gap_ways = {int(w) for w in ws if gap is not None and gap[w]}
     kl = Counter()
     nl = Counter()
     wd = Counter()
@@ -226,6 +241,8 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
     alts: list[str] = []
     way_alts: Counter = Counter()  # nazwy alternatywne odcinków z długością
     for w, L in zip(ws, lens):
+        if w in gap_ways:   # przepust bez nazwy (rów, odcinek podziemny) nie zmienia rodzaju ani tożsamości cieku
+            continue
         kl[net.kind[w]] += L
         if net.name[w]:
             nl[net.name[w]] += L
@@ -278,7 +295,7 @@ def _make_course(net: Network, cid: int, ws: list[int], rid: int | None, rinfo: 
             src = "bdot"
     return Course(id=cid, ways=ws, name=name, kind=kind, rel_id=rid, alt_names=alt_names,
                   name_source=src, osm_wikidata=wd, length_m=float(lens.sum()),
-                  mphp_id=max(mp, key=mp.get) if mp else None)
+                  mphp_id=max(mp, key=mp.get) if mp else None, gap_ways=gap_ways)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -723,15 +740,16 @@ def assign_keys(courses: list[Course], net: Network) -> None:
             cands.append(c.qid)
         if c.rel_id is not None:
             cands.append(f"r{c.rel_id}")
-        if c.name and c.ways:
-            ids = net.way_id[c.ways]
+        own = [w for w in c.ways if w not in c.gap_ways]   # klucz bez przepustów dołączonych w #18
+        if c.name and own:
+            ids = net.way_id[own]
             if (ids > 0).any():   # najmniejszy id odcinka OSM – rowy z BDOT10k (ujemne id) pomijamy
                 cands.append(f"w{int(ids[ids > 0].min())}")
             else:   # tylko rowy z BDOT10k (ujemne id): klucz z PRNG, inaczej z najmniejszego LOKALNYID (#7)
-                prng = sorted({net.tags[w].get("bdot:prng") for w in c.ways} - {None})
+                prng = sorted({net.tags[w].get("bdot:prng") for w in own} - {None})
                 if prng:
                     cands.append(f"p{prng[0]}")
-                lids = sorted({net.tags[w].get("bdot:id") for w in c.ways} - {None})
+                lids = sorted({net.tags[w].get("bdot:id") for w in own} - {None})
                 if lids:
                     cands.append("b" + lids[0].replace("-", "").lower())
         c.key = next((k for k in cands if k not in used), None)
