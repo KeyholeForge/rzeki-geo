@@ -78,6 +78,13 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
     if etl.get("reversed_unnamed"):
         out(f"Bezimienne cieki pod prąd (wspólny węzeł początkowy z ciekiem do morza): {etl['reversed_unnamed']}, "
             f"wchłonięte przez bezimienny cel: {etl.get('reversed_merged', 0)}")
+    for k, title in (("side_arms", "Boczne koryta wchłonięte przez ciek o tej samej nazwie"),
+                     ("side_arms_skipped", "Boczne koryta z własnym początkiem (zostają osobno)")):
+        rows = etl.get(k) or []
+        if rows:
+            out(f"{title}: {len(rows)}, {sum(r['km'] for r in rows):.1f} km")
+            for r in sorted(rows, key=lambda r: -r["km"]):
+                out(f"  {r['name']} → {r['target_name']}: {r['km']} km, way {r['way_id']}  ({r['lat']}, {r['lon']})")
     bd = etl.get("bdot_ditches")
     if bd:
         out(f"Rowy z BDOT10k (OT_SWRM_L): {json.dumps(bd, ensure_ascii=False)}")
