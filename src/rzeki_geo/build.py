@@ -379,7 +379,7 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
 
     crow = []
     for c in st.courses:
-        if c.merged_into is not None:   # wchłonięty przez inny ciek (#22)
+        if c.merged_into is not None:   # wchłonięty przez inny ciek (#22, #24)
             continue
         gs = None
         if c.ways is not None and len(c.ways):

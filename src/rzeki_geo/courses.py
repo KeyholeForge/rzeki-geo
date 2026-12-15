@@ -70,7 +70,7 @@ class Course:
     foreign: bool = False                 # ciek spoza danych OSM (np. Łaba) z data/foreign_courses.csv
     key: str | None = None
     gap_ways: set[int] = field(default_factory=set)  # bezimienne odcinki wtrąceń (przepusty) – bez wpływu na klucz i rodzaj
-    merged_into: int | None = None        # ciek wchłonięty przez inny (bezimienny pod prąd, #22) – nie trafia do bazy
+    merged_into: int | None = None        # ciek wchłonięty przez inny (bezimienny pod prąd, #22; boczne koryto, #24) – nie trafia do bazy
 
 
 # --------------------------------------------------------------------------------------------------
@@ -867,6 +867,72 @@ def break_course_cycles(courses: list[Course]) -> int:
         courses[w].mouth_source = None
         n += 1
     return n
+
+
+GENERIC_WORDS = frozenset(("rzeka", "rzeczka", "potok", "struga", "strumień", "strumyk", "ciek"))
+_WORD = re.compile(r"\w+")
+
+
+def core_name(name: str | None) -> tuple[str, ...]:
+    """Słowa nazwy bez słów rodzajowych i interpunkcji: „Rzeczka Perełka” i „Perełka”, „Potok Kamienny”
+    i „Kamienny Potok” są równe. Pusta krotka – nazwa z samych słów rodzajowych („Struga”), nieporównywalna."""
+    return tuple(w for w in _WORD.findall((name or "").lower()) if w not in GENERIC_WORDS)
+
+
+def merge_side_arms(net: Network, courses: list[Course], course_of: np.ndarray, log=print) -> tuple[list[dict], list[dict]]:
+    """Boczne koryto jako osobny ciek wpadający do samego siebie (Rzeczka Perełka → Perełka, #24): nazwany ciek
+    o nazwie zgodnej (``core_name``) z nazwą ujścia, którego **każdy** początek leży w węźle ujścia – woda od
+    niego odchodzi i do niego wraca – staje się jego częścią. Cel zachowuje klucz, nazwę, rodzaj, ujście
+    i długość (ramię się do niej nie liczy); inna nazwa ramienia trafia do ``alt_names``.
+
+    Ciek, który ma też początek poza celem, może być prawdziwym dopływem o podobnej nazwie – zostaje.
+    Zwraca (wchłonięte, pominięte z powodu takiego początku) – listy do raportu."""
+    merged, skipped = [], []
+    for c in sorted(courses, key=lambda c: (c.length_m, c.id)):
+        if c.foreign or not c.ways or not c.name or c.mouth_id is None or c.mouth_id < 0:
+            continue
+        t = courses[c.mouth_id]
+        core = core_name(c.name)
+        if t.foreign or not t.ways or not core or core != core_name(t.name) or (c.qid and t.qid and c.qid != t.qid):
+            continue
+        last_nodes = {int(net.nodes[w][-1]) for w in c.ways}
+        starts = {int(net.nodes[w][0]) for w in c.ways} - last_nodes
+        on_target = starts & {int(x) for w in t.ways for x in net.nodes[w]}
+        if not on_target:
+            continue
+        lon, lat = net.lonlat[c.ways[0]][0]
+        row = {"course": c.id, "name": c.name, "target": t.id, "target_name": t.name,
+               "way_id": int(net.way_id[c.ways].min()), "km": round(c.length_m / 1000, 3),
+               "lat": round(float(lat), 5), "lon": round(float(lon), 5)}
+        if on_target != starts:
+            skipped.append(row)
+            continue
+        merged.append(row)
+        for w in c.ways:
+            course_of[w] = t.id
+        t.ways = list(t.ways) + list(c.ways)
+        t.gap_ways = t.gap_ways | set(c.ways)   # bez wpływu na klucz celu
+        words = {tuple(_WORD.findall(n.lower())) for n in [t.name] + t.alt_names}
+        for a in [c.name] + c.alt_names:
+            k = tuple(_WORD.findall(a.lower()))
+            if k not in words:
+                words.add(k)
+                t.alt_names.append(a)
+        if t.name_source == "osm" and "bdot" in (c.name_source or ""):
+            t.name_source = "osm+bdot"   # podpis GUGiK
+        t.qid = t.qid or c.qid
+        t.mphp_id = t.mphp_id or c.mphp_id
+        for o in courses:
+            if o.mouth_id == c.id:
+                o.mouth_id = t.id
+        # puste pola, żeby kolejne kroki (stacje, klucze, ujścia do morza) nie trafiły na wchłonięty ciek
+        c.ways, c.gap_ways, c.length_m, c.alt_names = [], set(), 0.0, []
+        c.name = c.name_source = c.qid = c.mphp_id = c.rel_id = None
+        c.mouth_id = c.mouth_source = c.exit_way = c.alt_exit = None
+        c.merged_into = t.id
+    log(f"boczne koryta wchłonięte przez ciek o tej samej nazwie: {len(merged)} "
+        f"({sum(r['km'] for r in merged):.1f} km), pominięte z własnym początkiem: {len(skipped)}")
+    return merged, skipped
 
 
 def chain(courses: list[Course], cid: int, limit: int = 200) -> tuple[list[int], int | None]:

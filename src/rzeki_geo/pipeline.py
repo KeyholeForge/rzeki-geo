@@ -242,6 +242,7 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     stats["connectors_skipped"] = C.skip_connectors(
         courses, C.load_connectors(data_dir / "chain_connectors.csv", locator, log))
     stats["course_cycles"] = C.break_course_cycles(courses)
+    stats["side_arms"], stats["side_arms_skipped"] = C.merge_side_arms(net, courses, course_of, log)
     C.assign_keys(courses, net)
     E.run_phase(mods, ctx, "post")
     log(f"cieki gotowe: poprawek {n_over}, wskazówki {stats['hints']}, cykle {stats['course_cycles']} "

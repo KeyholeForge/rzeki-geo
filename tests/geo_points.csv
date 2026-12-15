@@ -104,3 +104,4 @@ duza_woda_bialobrzegi,52.44800,21.06000,10,,,,,duza_woda;woda_pierwsza,"Białobr
 duza_woda_rudawka,52.28460,20.97079,10,card,Rudawka,Q9323686,Rudawka → Wisła → Bałtyk,duza_woda,nazwany ciek bez dużej wody w pobliżu – reguła (c) bez zmian,course,
 neresl_gorny_bieg,53.39082,22.88451,10,card,Nereśl,Q11790664,Nereśl → Narew → Wisła → Bałtyk,poprawka_nazwy,"górny bieg (OSM: „Nareśl”, way 514515531) – name_overrides.csv, 2026-12-09",course,
 tobolice_row_bdot,53.04439,21.57930,10,list,dopływ Narew,,Narew → Wisła → Bałtyk,rowy_bdot,"rów z BDOT10k OT_SWRM_L 45 m (brak w OSM; zgłoszenie z terenu 2026-12-08, #7); drugi rów BDOT 64 m",,
+perelka_poludniowe_koryto,52.07484,20.93259,10,card,Perełka,,Perełka → Jeziorka → Wisła → Bałtyk,boczne_koryto,"południowe koryto pod Wilczą Górą (BDOT10k: „Rzeczka Perełka”, way 762731740) – jedna Perełka, #24, 2026-12-15",course,

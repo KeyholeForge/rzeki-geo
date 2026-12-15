@@ -414,3 +414,86 @@ def test_merge_reversed_unnamed_into_unnamed_target():
     s = cs[course_of[idx(net, 6)]]
     other = cs[course_of[idx(net, 7)]]
     assert other.mouth_id == s.id and other.merged_into is None
+
+
+def _arm_net(arm_name="Rzeczka Perełka", arm_start=2, **arm_tags):
+    """Perełka 1→2→3→4 i boczne koryto 2→5→3 (od ``arm_start``) z rowem 6→5."""
+    return net_of(
+        W(11, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Perełka"),
+        W(12, [2, 3], [(1000, 0), (2000, 0)], waterway="stream", name="Perełka"),
+        W(13, [3, 4], [(2000, 0), (3000, 0)], waterway="stream", name="Perełka"),
+        W(1, [arm_start, 5], [(1000, 0) if arm_start == 2 else (900, -500), (1500, -500)], waterway="drain",
+          name=arm_name, **arm_tags),
+        W(2, [5, 3], [(1500, -500), (2000, 0)], waterway="drain", name=arm_name, **arm_tags),
+        W(3, [6, 5], [(1500, -900), (1500, -500)], waterway="ditch"),
+    )
+
+
+def _arms(net, edit=None):
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    _, cs, course_of = _courses(net)
+    t, arm = cs[course_of[idx(net, 11)]], cs[course_of[idx(net, 1)]]
+    assert arm.id != t.id and arm.mouth_id == t.id
+    if edit:
+        edit(arm, t)
+    merged, skipped = C.merge_side_arms(net, cs, course_of, log=quiet)
+    C.assign_keys(cs, net)
+    return cs, course_of, t, arm, merged, skipped
+
+
+def test_side_arm_with_generic_word_joins_its_course():
+    """#24: Rzeczka Perełka odchodzi od Perełki i do niej wraca – to jeden ciek."""
+    def bdot(arm, t):
+        arm.name_source, arm.mphp_id = "bdot", "25872"
+    net = _arm_net()
+    cs, course_of, t, arm, merged, skipped = _arms(net, bdot)
+    assert len(merged) == 1 and not skipped
+    assert course_of[idx(net, 1)] == course_of[idx(net, 2)] == t.id
+    assert arm.merged_into == t.id and not arm.ways and arm.key is None and arm.name is None
+    assert t.name == "Perełka" and t.alt_names == ["Rzeczka Perełka"] and t.kind == "stream"
+    assert t.length_m == 3000                       # bez ramienia
+    assert t.key == "w11"                           # nie w1 z ramienia
+    assert t.name_source == "osm+bdot" and t.mphp_id == "25872"
+    assert cs[course_of[idx(net, 3)]].mouth_id == t.id   # rów do ramienia uchodzi teraz do Perełki
+
+
+def test_side_arm_with_identical_name_joins_without_alt_name():
+    def same(arm, t):
+        arm.name = "Perełka"
+    _, _, t, arm, merged, _ = _arms(_arm_net(), same)
+    assert len(merged) == 1 and arm.merged_into == t.id and t.alt_names == [] and t.name_source == "osm"
+
+
+def test_side_arm_not_merged():
+    # własne źródło – dopływ o podobnej nazwie
+    _, _, _, arm, merged, skipped = _arms(_arm_net(arm_start=7))
+    assert not merged and not skipped and arm.merged_into is None
+    # inna nazwa
+    _, _, _, arm, merged, skipped = _arms(_arm_net("Młynówka"))
+    assert not merged and not skipped and arm.name == "Młynówka"
+
+    # różne QID
+    def qids(arm, t):
+        arm.qid, t.qid = "Q1", "Q2"
+    _, _, _, arm, merged, _ = _arms(_arm_net(), qids)
+    assert not merged and arm.key == "Q1"
+
+
+def test_side_arm_with_extra_source_is_reported_not_merged():
+    net = net_of(
+        W(11, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Czarna"),
+        W(12, [2, 3], [(1000, 0), (2000, 0)], waterway="stream", name="Czarna"),
+        W(13, [3, 4], [(2000, 0), (3000, 0)], waterway="stream", name="Czarna"),
+        W(1, [2, 5], [(1000, 0), (1500, -500)], waterway="stream", name="Struga Czarna"),
+        W(2, [5, 3], [(1500, -500), (2000, 0)], waterway="stream", name="Struga Czarna"),
+        W(3, [6, 5], [(1500, -5000), (1500, -500)], waterway="stream", name="Struga Czarna"),   # własne źródło
+    )
+    _, _, _, arm, merged, skipped = _arms(net)
+    assert not merged and [r["name"] for r in skipped] == ["Struga Czarna"] and arm.merged_into is None
+
+
+def test_core_name():
+    assert C.core_name("Potok Kamienny") == C.core_name("Kamienny Potok") == ("kamienny",)
+    assert C.core_name("Potok Wilkowyjski;") == C.core_name("Potok Wilkowyjski")
+    assert C.core_name("Struga") == ()
+    assert C.core_name("Rów A") != C.core_name("Kanał A")

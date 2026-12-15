@@ -107,7 +107,10 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    z regułą Żuław),
    pomijanie łączników w ujściu
    (`data/chain_connectors.csv`: „Odra → Bałtyk”, nie „Odra → Kanał Piastowski → Świna → Bałtyk”), rozcięcie
-   cykli ujść. Wynik: `course.mouth_id` (id cieku; −1 Bałtyk, −2 Morze Północne, −3 Morze Czarne; `NULL` =
+   cykli ujść, **boczne koryta** (nazwany ciek, który każdym początkiem odchodzi od swojego ujścia i do niego wraca,
+   a nazwę ma taką samą albo różną tylko słowem rodzajowym – „Rzeczka Perełka” → „Perełka” – staje się jego częścią;
+   `length_km` celu nie obejmuje ramienia, inna nazwa trafia do `alt_names`; lista w `rzeki-geo report`, #24).
+   Wynik: `course.mouth_id` (id cieku; −1 Bałtyk, −2 Morze Północne, −3 Morze Czarne; `NULL` =
    „dalszy bieg nieustalony”; poza regułą odcinków pod prąd i wyjściem zapasowym nie zgadujemy).
 4. **Wikidata i Wikipedia** (`enrichers/wikidata.py`, `enrichers/wikipedia.py`) – patrz „Rozszerzenia wbudowane”.
 5. **Stacje IMGW** (`enrichers/imgw.py`).
@@ -350,7 +353,8 @@ uruchamiany przez `rzeki-geo build --enricher pakiet.modul` (`ctx`: `rzeki_geo.e
 
 ```
 sieć odcinków → pre_topology(ctx) → następniki i łaty → cieki z OSM → ujścia z OSM i łat → pre_chain(ctx)
-→ wskazówki ujść (P403) i poprawki ręczne → reguła Żuław → odcinki pod prąd → wyjście zapasowe → łączniki → rozcięcie cykli → klucze (QID)
+→ wskazówki ujść (P403) i poprawki ręczne → reguła Żuław → odcinki pod prąd → wyjście zapasowe → łączniki → rozcięcie cykli
+→ boczne koryta → klucze (QID)
 → post_chain(ctx) → zapis bazy
 ```
 
