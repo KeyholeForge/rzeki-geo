@@ -497,3 +497,35 @@ def test_core_name():
     assert C.core_name("Potok Wilkowyjski;") == C.core_name("Potok Wilkowyjski")
     assert C.core_name("Struga") == ()
     assert C.core_name("Rów A") != C.core_name("Kanał A")
+
+
+def test_side_arm_reversed_tributary_not_merged():
+    """Dopływ narysowany pod prąd od węzła celu (ujście z reguły ``reversed``) nie wraca do celu – zostaje."""
+    def rev(arm, t):
+        arm.mouth_source = "reversed"
+    _, _, t, arm, merged, skipped = _arms(_arm_net(), rev)
+    assert not merged and not skipped and arm.merged_into is None and arm.mouth_id == t.id
+
+
+def test_side_arm_qid_does_not_change_target_key():
+    def qid(arm, t):
+        arm.qid = "Q77"
+    _, _, t, _, merged, _ = _arms(_arm_net(), qid)
+    assert len(merged) == 1 and t.qid is None and t.key == "w11"
+
+
+def test_side_arm_of_side_arm_merges_in_next_pass():
+    """Krótkie C odchodzi od B i wpada do dłuższego ramienia A: spełnia warunek dopiero, gdy A wejdzie do B."""
+    net = net_of(
+        W(11, [1, 2], [(0, 0), (1000, 0)], waterway="stream", name="Perełka"),
+        W(12, [2, 7], [(1000, 0), (1400, 0)], waterway="stream", name="Perełka"),
+        W(13, [7, 3], [(1400, 0), (2000, 0)], waterway="stream", name="Perełka"),
+        W(14, [3, 4], [(2000, 0), (3000, 0)], waterway="stream", name="Perełka"),
+        W(1, [2, 5], [(1000, 0), (1500, -500)], waterway="drain", name="Rzeczka Perełka"),
+        W(2, [5, 3], [(1500, -500), (2000, 0)], waterway="drain", name="Rzeczka Perełka"),
+        W(3, [7, 5], [(1400, 0), (1500, -500)], waterway="drain", name="Potok Perełka"),
+    )
+    cs, course_of, t, arm, merged, skipped = _arms(net)
+    assert [r["name"] for r in merged] == ["Rzeczka Perełka", "Potok Perełka"] and not skipped
+    assert {int(course_of[idx(net, w)]) for w in (1, 2, 3)} == {t.id}
+    assert t.alt_names == ["Rzeczka Perełka", "Potok Perełka"] and t.length_m == 3000

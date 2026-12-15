@@ -879,17 +879,35 @@ def core_name(name: str | None) -> tuple[str, ...]:
     return tuple(w for w in _WORD.findall((name or "").lower()) if w not in GENERIC_WORDS)
 
 
-def merge_side_arms(net: Network, courses: list[Course], course_of: np.ndarray, log=print) -> tuple[list[dict], list[dict]]:
+def merge_side_arms(net: Network, courses: list[Course], course_of: np.ndarray,
+                    log=print) -> tuple[list[dict], list[dict]]:
     """Boczne koryto jako osobny ciek wpadający do samego siebie (Rzeczka Perełka → Perełka, #24): nazwany ciek
     o nazwie zgodnej (``core_name``) z nazwą ujścia, którego **każdy** początek leży w węźle ujścia – woda od
     niego odchodzi i do niego wraca – staje się jego częścią. Cel zachowuje klucz, nazwę, rodzaj, ujście
     i długość (ramię się do niej nie liczy); inna nazwa ramienia trafia do ``alt_names``.
 
-    Ciek, który ma też początek poza celem, może być prawdziwym dopływem o podobnej nazwie – zostaje.
+    Ciek, który ma też początek poza celem, może być prawdziwym dopływem o podobnej nazwie – zostaje. Ujście
+    musi wynikać z biegu wody (``osm``/``gap``): przy ``reversed`` „początek” to ujście dopływu narysowanego pod
+    prąd. Przebiegi powtarzamy do skutku – ramię ramienia spełnia warunek dopiero po wchłonięciu tego drugiego.
     Zwraca (wchłonięte, pominięte z powodu takiego początku) – listy do raportu."""
+    merged: list[dict] = []
+    while True:
+        done, skipped = _merge_side_arms_pass(net, courses, course_of)
+        merged += done
+        if not done:
+            break
+    log(f"boczne koryta wchłonięte przez ciek o tej samej nazwie: {len(merged)} "
+        f"({sum(r['km'] for r in merged):.1f} km), pominięte z własnym początkiem: {len(skipped)}")
+    return merged, skipped
+
+
+def _merge_side_arms_pass(net: Network, courses: list[Course],
+                          course_of: np.ndarray) -> tuple[list[dict], list[dict]]:
     merged, skipped = [], []
     for c in sorted(courses, key=lambda c: (c.length_m, c.id)):
         if c.foreign or not c.ways or not c.name or c.mouth_id is None or c.mouth_id < 0:
+            continue
+        if c.mouth_source not in ("osm", "gap"):
             continue
         t = courses[c.mouth_id]
         core = core_name(c.name)
@@ -920,7 +938,6 @@ def merge_side_arms(net: Network, courses: list[Course], course_of: np.ndarray, 
                 t.alt_names.append(a)
         if t.name_source == "osm" and "bdot" in (c.name_source or ""):
             t.name_source = "osm+bdot"   # podpis GUGiK
-        t.qid = t.qid or c.qid
         t.mphp_id = t.mphp_id or c.mphp_id
         for o in courses:
             if o.mouth_id == c.id:
@@ -930,8 +947,6 @@ def merge_side_arms(net: Network, courses: list[Course], course_of: np.ndarray, 
         c.name = c.name_source = c.qid = c.mphp_id = c.rel_id = None
         c.mouth_id = c.mouth_source = c.exit_way = c.alt_exit = None
         c.merged_into = t.id
-    log(f"boczne koryta wchłonięte przez ciek o tej samej nazwie: {len(merged)} "
-        f"({sum(r['km'] for r in merged):.1f} km), pominięte z własnym początkiem: {len(skipped)}")
     return merged, skipped
 
 
