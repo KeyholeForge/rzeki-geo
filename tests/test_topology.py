@@ -584,3 +584,20 @@ def test_reversed_rule_tee_needs_nmt_confirmation():
         assert found == [] and cs[course_of[idx(net, 3)]].mouth_id is None
         if key:
             assert stats["reversed_nmt"][key] == 1
+
+
+def test_reversed_rule_shared_start_node_wins_over_tee():
+    """#26: gdy wspólny węzeł początkowy (#20) daje cel, styk T z NMT nie dokłada drugiego (rów nie traci ujścia)."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [10, 11, 12, 2], [(1000, 1500), (1000, 1000), (1000, 500), (1000, 0)], waterway="ditch"),  # przez 11
+        W(4, [11, 30, 3], [(1000, 1000), (2000, 500), (2000, 0)], waterway="ditch"),  # z 11 do R
+        W(3, [11, 20, 21], [(1000, 1000), (1500, 1000), (2000, 1000)], waterway="ditch"),  # pod prąd, ślepy 21
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    cs[course_of[idx(net, 1)]].mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    found = C.apply_reversed_rule(net, cs, course_of, lines, heights=_terrain(2.0), log=quiet)
+    rev = cs[course_of[idx(net, 3)]]
+    assert rev.mouth_id == course_of[idx(net, 4)] and [f["tee"] for f in found] == [False]

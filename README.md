@@ -101,7 +101,7 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM, z którego wychodzi odcinek cieku płynącego do
    morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20; albo w węźle
    środkowym linii takiego cieku (styk w kształcie litery T), ale tylko gdy według NMT GUGiK styk leży co najmniej
-   0,5 m niżej niż ślepy koniec rowu – drugie źródło, pamięć podręczna `work/nmt_heights.json`, #26; gdy cel też jest
+   0,5 m niżej niż ślepy koniec rowu – drugie źródło, pamięć podręczna `work/nmt_heights2.json`, punkty poza granicą Polski bez wysokości, #26; gdy cel też jest
    bez nazwy – oba strumienie albo rowy – ciek pod prąd staje się częścią celu, a jego ścieżka od węzła
    wspólnego do ślepego końca zostaje odwrócona, #22),
    **wyjście zapasowe** (gdy główne wyjście cieku wciąż bez ujścia to ślepy koniec – zwykle górny odcinek narysowany

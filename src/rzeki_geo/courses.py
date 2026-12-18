@@ -714,7 +714,8 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
             ends = [net.xy[w][-1] for w in c.ways if int(net.nodes[w][-1]) not in firsts]
             for w in sources_of(c):
                 nd = int(net.nodes[w][0])
-                if nd not in inner_at or not ends:
+                if (nd not in inner_at or not ends or not any(t != c.id and to_sea(t) for t in inner_at[nd])
+                        or (zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones))):
                     continue
                 j = net.xy[w][0]
                 e = max(ends, key=lambda p: (p[0] - j[0]) ** 2 + (p[1] - j[1]) ** 2)
@@ -734,25 +735,33 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
                 nmt["flat"] += 1
 
     n_named = len(found)
-    for c in unnamed:
+    def targets_of(c, tee: bool) -> dict:
         targets = {}
         for w in sources_of(c):
             if zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones):
                 continue
             nd = int(net.nodes[w][0])
-            cand = set(starts_at.get(nd, ()))
-            if (c.id, nd) in drop_ok:
-                cand |= inner_at[nd]
+            if tee:
+                cand = inner_at[nd] if (c.id, nd) in drop_ok else ()
+            else:
+                cand = starts_at.get(nd, ())
             for t in cand:
                 if t != c.id and t not in targets and to_sea(t) and not _reaches(courses, t, c.id):
                     targets[t] = (0.0, w)
-        targets = {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
+        return {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
+
+    for c in unnamed:
+        # najpierw wspólny węzeł początkowy (#20); styk T z NMT (#26) tylko, gdy ten nie daje żadnego celu
+        tee = False
+        targets = targets_of(c, False)
+        if not targets:
+            tee = True
+            targets = targets_of(c, True)
         if len(targets) != 1:
             continue
         (t, (d, w)), = targets.items()
         c.mouth_id, c.mouth_source = t, "reversed"
         lon, lat = net.lonlat[w][0]
-        tee = int(net.nodes[w][0]) not in {int(net.nodes[x][0]) for x in courses[t].ways}
         nmt["confirmed"] += tee
         found.append({"course": c.id, "name": None, "target": t, "target_name": courses[t].name,
                       "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),

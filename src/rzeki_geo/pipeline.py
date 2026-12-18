@@ -236,7 +236,10 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     heights = None
     if o.get("work") and not o.get("no_nmt"):   # drugie źródło dla rowów pod prąd ze stykiem T (#26)
         from .nmt import Heights
-        heights = Heights(o["work"], offline=bool(o.get("offline")), log=log)
+        area = None
+        if data.get("boundary"):
+            area = shapely.transform(shapely.from_wkb(data["boundary"]), _to_xy(fwd))
+        heights = Heights(o["work"], offline=bool(o.get("offline")), log=log, area=area)
     reversed_ = C.apply_reversed_rule(net, courses, course_of, lines, zones, heights=heights, log=log, stats=stats)
     if heights is not None and stats.get("reversed_nmt", {}).get("candidates"):
         ctx.add_source("nmt", name="NMT – numeryczny model terenu (GUGiK, usługa GetHByPointList)",
