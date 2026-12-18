@@ -224,7 +224,7 @@ z etapu 1a (bez tych danych).
 
 ```
 meta(key PK, value)   -- schema_version, version, osm_timestamp, built_at, rzeki_geo_commit, attribution,
-                      -- attribution_bdot („Źródło: BDOT10k, PRNG – GUGiK”, gdy krok 7 działał),
+                      -- attribution_bdot („Źródło: BDOT10k, PRNG, NMT – GUGiK”, gdy krok 7 działał),
                       -- sources (JSON: źródło → nazwa, licencja, podpis), boundary (JSON: base64 poligonów
                       -- granicy z buforem 500 m), params, quality, etl_stats (JSON, z liczbami rozszerzeń),
                       -- review (listy do przeglądu), marine_relations (JSON: id, nazwa, wersja, znacznik czasu
@@ -232,7 +232,8 @@ meta(key PK, value)   -- schema_version, version, osm_timestamp, built_at, rzeki
 course(id PK, key UNIQUE, name, alt_names /*JSON*/, kind /*river|stream|canal|ditch|drain*/,
        mouth_id /*id | -1 | -2 | -3 | NULL*/, qid, plwiki_title, length_km,
        name_source /*osm|osm+bdot|bdot|wikidata|manual*/, mouth_source /*osm|gap|p403|manual*/,
-       mphp_id /*IDENTYFIKATORMPHP z BDOT10k*/, geom_source /*NULL – OSM | bdot | osm+bdot – rowy BDOT10k*/)
+       mphp_id /*IDENTYFIKATORMPHP z BDOT10k*/, geom_source /*NULL – OSM | bdot | osm+bdot – rowy BDOT10k*/,
+       gugik /*1 – inne dane GUGiK: dawna nazwa z BDOT10k w alt_names, kierunek z NMT*/)
 summary(course_id PK, text, plwiki_title, revision)                 -- wstępy Wikipedii (CC BY-SA 4.0)
 image(course_id PK, url, width, height, page, title, author, license, license_url)  -- zdjęcia z Commons
 frag(id PK, course_id, flags, geom BLOB) + frag_idx USING rtree(id, min_lon, max_lon, min_lat, max_lat)
@@ -271,6 +272,9 @@ point_summary(point_id PK, …), point_image(point_id PK, …)
   dwujęzycznej nazwy OSM („Olše / Olza” → „Olza”; nazwa OSM zostaje w `alt_names`). Poprawka literówki
   (`ksngfix`) daje `bdot` albo `wikidata` – źródło, które potwierdziło nazwę z wykazu KSNG. Dla `bdot` i `osm+bdot`
   `lookup` dokłada do pola `attribution` odpowiedzi podpis GUGiK.
+- `course.gugik` (#17): 1, gdy ciek ma dane GUGiK poza bieżącą nazwą i geometrią: nazwę z BDOT10k sprzed poprawki
+  (zostaje w `alt_names`) albo kierunek ustalony wg NMT (#26). Podpis jak wyżej; tak samo podpisany jest ciek z `mphp_id`.
+  Bazy bez tej kolumny działają jak dotąd.
 - `course.key`: QID → `r<id relacji>` → `w<najmniejszy id odcinka>` (nazwane bez relacji; mniej stabilny;
   nazwany ciek tylko z rowów BDOT10k – `p<identyfikator PRNG>`) →
   `x-…` (cieki zagraniczne) → `NULL` (bez nazwy – nieobserwowalne).
@@ -310,7 +314,7 @@ Kandydat zawiera m.in. `key`, `name`, `display_name` („Rów bez nazwy”…), 
 (`baltic|north|black` albo `null` = „dalszy bieg nieustalony”), `tributary_of` („dopływ X” dla bezimiennych),
 `nearest_named` (gdy łańcuch się urywa), `stations`, `summary` (tekst, tytuł, rewizja, adres artykułu, licencja),
 `image` (adres miniatury, strona pliku, autor, licencja z linkiem), `name_source`, `mphp_id`. Pole `attribution`
-odpowiedzi to podpis OSM, a gdy w odpowiedzi jest ciek z nazwą z BDOT10k – także „Źródło: BDOT10k, PRNG – GUGiK”. Mapka: `map.courses[]` i `map.lines[]`
+odpowiedzi to podpis OSM, a gdy w odpowiedzi jest ciek z danymi GUGiK (nazwa, geometria, `mphp_id`, `course.gugik`) – także „Źródło: BDOT10k, PRNG, NMT – GUGiK”. Mapka: `map.courses[]` i `map.lines[]`
 (`c` – indeks w `courses`, `f` – `frag.flags`, `p` – polyline).
 
 **Schemat 2** (gdy baza ma tabele `water*`/`point*`; na bazie schematu 1 odpowiedź jest jak dotąd):
@@ -472,7 +476,7 @@ powiatów pobiera ok. 210 MB zamiast kilkunastu GB; zapisuje obiekty `woda stoj�
 | Wikidata (QID, P403, P625, aliasy) | CC0 1.0 | brak (podajemy źródło) | `meta.sources.wikidata` |
 | polska Wikipedia (wstępy) | CC BY-SA 4.0 | tytuł i link do artykułu, autorzy (historia), licencja, informacja o fragmencie | `summary` (tytuł, rewizja); podpis składa aplikacja |
 | Wikimedia Commons (zdjęcia) | per plik: PD, CC0, CC BY, CC BY-SA | autor, licencja z linkiem, strona pliku | `image` |
-| BDOT10k, PRNG (GUGiK) | bez licencji (art. 40c ust. 5 PGiK), bezpłatne (art. 40a ust. 2 pkt 1 lit. b i h) | **podanie źródła: „Źródło: BDOT10k, PRNG – GUGiK”** (art. 40c ust. 3) | `meta.attribution_bdot`, `meta.sources.bdot`/`bdot_water`, `course.name_source` = `bdot`/`osm+bdot`, `water.name_source` = `bdot` (podpis dokładany do odpowiedzi z taką wodą) |
+| BDOT10k, PRNG, NMT (GUGiK) | bez licencji (art. 40c ust. 5 PGiK), bezpłatne (art. 40a ust. 2 pkt 1 lit. b i h) | **podanie źródła: „Źródło: BDOT10k, PRNG, NMT – GUGiK”** (art. 40c ust. 3) | `meta.attribution_bdot`, `meta.sources.bdot`/`bdot_water`/`nmt`, `course.name_source` = `bdot`/`osm+bdot`, `course.gugik`, `course.mphp_id`, `water.name_source` = `bdot` (podpis dokładany do odpowiedzi z taką wodą) |
 | plwiki, „Zbiornik infobox” (rok, wysokość zapory) | CC BY-SA 4.0 | tylko liczby; „wg Wikipedii (CC BY-SA 4.0)” z linkiem | `water_dam.plwiki_title`, `year_src`/`height_src` = `plwiki`; `meta.sources.plwiki_infobox` |
 | IMGW-PIB (lista stacji) | Regulamin danepubliczne.imgw.pl | źródło przy danych pomiarowych (pokazuje serwer aplikacji) | `course_station` (tylko identyfikatory) |
 

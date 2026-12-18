@@ -121,11 +121,14 @@ class EnrichContext:
         self.courses[cid].qid = qid
 
     def set_name(self, cid: int, name: str, source: str, *, keep_osm_as_alt: bool = True) -> None:
-        """Nazwa z innego źródła (``source``: ``bdot`` | ``wikidata`` | ``manual``)."""
+        """Nazwa z innego źródła (``source``: ``bdot`` | ``wikidata`` | ``manual``). Dotychczasowa nazwa z BDOT10k,
+        która zostaje w ``alt_names`` albo jest taka sama, dalej wymaga podpisu GUGiK (``gugik``, #17)."""
         self._pre()
         c = self.courses[cid]
         if keep_osm_as_alt and c.name and c.name != name and c.name not in c.alt_names:
             c.alt_names.insert(0, c.name)
+        if "bdot" in (c.name_source or "") and (c.name == name or c.alt_names):
+            c.gugik = True
         c.name = name
         c.name_source = source
 

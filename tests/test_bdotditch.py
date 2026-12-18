@@ -80,10 +80,41 @@ def test_attribution_for_bdot_geometry():
     from rzeki_geo.lookup import GeoDB
     db = GeoDB.__new__(GeoDB)
     db.attribution, db.attribution_bdot = "© OSM", "Źródło: BDOT10k, PRNG – GUGiK"
-    rows = {1: {"name_source": None, "geom_source": None}, 2: {"name_source": None, "geom_source": "osm+bdot"}}
+    rows = {1: {"name_source": None, "geom_source": None}, 2: {"name_source": None, "geom_source": "osm+bdot"},
+            3: {"name_source": "wikidata", "geom_source": None, "gugik": True},    # dawna nazwa z BDOT10k albo NMT (#17)
+            4: {"name_source": "wikidata", "geom_source": None, "gugik": False}}
     db._course_row = rows.get
     assert db.attribution_for([1]) == "© OSM"
     assert db.attribution_for([1, 2]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+    assert db.attribution_for([3]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+    assert db.attribution_for([1, 4]) == "© OSM"
+    rows[5] = {"name_source": None, "geom_source": None, "mphp_id": "13698"}    # atrybut z BDOT10k
+    assert db.attribution_for([5]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+
+
+def test_gugik_attribution_names_nmt():
+    from rzeki_geo.build import gugik_attribution
+    bdot, nmt = {"attribution": "Źródło: BDOT10k, PRNG – GUGiK"}, {"attribution": "Źródło: NMT – GUGiK"}
+    assert gugik_attribution({"osm": {}}) == ""
+    assert gugik_attribution({"bdot_ditches": bdot}) == "Źródło: BDOT10k, PRNG – GUGiK"
+    assert gugik_attribution({"bdot": bdot, "nmt": nmt}) == "Źródło: BDOT10k, PRNG, NMT – GUGiK"
+    assert gugik_attribution({"nmt": nmt}) == "Źródło: NMT – GUGiK"
+
+
+def test_lookup_reads_database_without_gugik_column(tmp_path):
+    import sqlite3
+
+    import synthetic
+    from rzeki_geo import build, pipeline
+    from rzeki_geo.lookup import GeoDB
+    st = pipeline.run_data(synthetic.world(), tmp_path, [], log=lambda *a: None)
+    path = build.build(st, tmp_path / "out", "20260101", log=lambda *a: None)
+    con = sqlite3.connect(path)
+    con.execute("ALTER TABLE course DROP COLUMN gugik")
+    con.commit()
+    con.close()
+    row = GeoDB(str(path))._course_row(1)
+    assert row["name"] and row["gugik"] is False
 
 
 def test_keys_ignore_bdot_way_ids():

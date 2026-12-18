@@ -57,6 +57,7 @@ class Course:
     rel_id: int | None = None
     alt_names: list[str] = field(default_factory=list)
     name_source: str | None = None        # osm | osm+bdot | bdot | manual | wikidata
+    gugik: bool = False                   # dane GUGiK poza bieżącą nazwą i geometrią (#17): dawna nazwa z BDOT10k, kierunek z NMT
     mphp_id: str | None = None            # IDENTYFIKATORMPHP z BDOT10k (najdłuższy wśród odcinków)
     qid: str | None = None
     plwiki_title: str | None = None
@@ -763,6 +764,7 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
         c.mouth_id, c.mouth_source = t, "reversed"
         lon, lat = net.lonlat[w][0]
         nmt["confirmed"] += tee
+        c.gugik |= tee      # kierunek z NMT – podpis GUGiK także dla rowu z samego OSM (#17)
         found.append({"course": c.id, "name": None, "target": t, "target_name": courses[t].name,
                       "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
                       "distance_m": 0.0, "tee": tee})
@@ -837,6 +839,7 @@ def merge_reversed_unnamed(net: Network, links: Links, courses: list[Course], co
         t.ways = list(t.ways) + list(c.ways)
         t.gap_ways |= c.gap_ways
         t.length_m += c.length_m
+        t.gugik |= c.gugik
         if t.rel_id is None:    # rodzaj relacji pochodzi z jej tagu `waterway`
             kl = Counter()
             for w in t.ways:
@@ -1000,8 +1003,12 @@ def _merge_side_arms_pass(net: Network, courses: list[Course],
             if k not in words:
                 words.add(k)
                 t.alt_names.append(a)
-        if t.name_source == "osm" and "bdot" in (c.name_source or ""):
-            t.name_source = "osm+bdot"   # podpis GUGiK
+        if "bdot" in (c.name_source or ""):   # podpis GUGiK
+            if t.name_source == "osm":
+                t.name_source = "osm+bdot"
+            else:
+                t.gugik = True
+        t.gugik |= c.gugik
         t.mphp_id = t.mphp_id or c.mphp_id
         for o in courses:
             if o.mouth_id == c.id:

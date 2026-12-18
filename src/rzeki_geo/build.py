@@ -86,7 +86,8 @@ CREATE TABLE course(
     name_source TEXT,
     mouth_source TEXT,
     mphp_id TEXT,
-    geom_source TEXT
+    geom_source TEXT,
+    gugik INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE summary(course_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
 CREATE TABLE image(course_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
@@ -305,6 +306,15 @@ def _write_points(con, pr, frags, order) -> None:
                       i["license"], i.get("license_url")) for pid, i in pr.images.items()])
 
 
+def gugik_attribution(sources: dict) -> str:
+    """Wspólny podpis GUGiK: zbiory BDOT10k/PRNG i NMT, o ile baza z nich korzystała; pusty bez danych GUGiK."""
+    a = next((sources[k].get("attribution", "") for k in ("bdot", "bdot_water", "bdot_ditches") if sources.get(k)), "")
+    nmt = (sources.get("nmt") or {}).get("attribution", "")
+    if a and nmt and "NMT" not in a:
+        return a.replace(" – GUGiK", ", NMT – GUGiK")
+    return a or nmt
+
+
 def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Path:
     t0 = time.monotonic()
     version = version or dt.date.today().strftime("%Y%m%d")
@@ -387,8 +397,8 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
             gs = "bdot" if b.all() else ("osm+bdot" if b.any() else None)
         crow.append((c.id, c.key, c.name, json.dumps(c.alt_names, ensure_ascii=False) if c.alt_names else None,
                      c.kind, c.mouth_id, c.qid, c.plwiki_title, round(c.length_m / 1000, 3), c.name_source,
-                     c.mouth_source, c.mphp_id, gs))
-    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", crow)
+                     c.mouth_source, c.mphp_id, gs, int(c.gugik)))
+    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", crow)
     con.executemany("INSERT INTO summary VALUES (?,?,?,?)",
                     [(cid, s.text, s.plwiki_title, s.revision) for cid, s in st.ctx.summaries.items()])
     con.executemany("INSERT INTO image VALUES (?,?,?,?,?,?,?,?,?)",
@@ -418,9 +428,8 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
         "built_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "rzeki_geo_commit": _git_commit(),
         "attribution": ATTRIBUTION,
-        # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z nazwą z BDOT10k/PRNG
-        "attribution_bdot": (st.ctx.sources.get("bdot") or st.ctx.sources.get("bdot_water")
-                             or st.ctx.sources.get("bdot_ditches") or {}).get("attribution", ""),
+        # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z danymi GUGiK
+        "attribution_bdot": gugik_attribution(st.ctx.sources),
         "sources": json.dumps({"osm": {"name": "OpenStreetMap", "license": "ODbL 1.0", "attribution": ATTRIBUTION},
                                **st.ctx.sources}, ensure_ascii=False),
         "boundary": json.dumps(boundary_blobs),

@@ -457,6 +457,16 @@ def test_side_arm_with_generic_word_joins_its_course():
     assert cs[course_of[idx(net, 3)]].mouth_id == t.id   # rów do ramienia uchodzi teraz do Perełki
 
 
+def test_side_arm_keeps_gugik_attribution_when_target_renamed():
+    """#17: cel ma już nazwę z Wikidata – nazwa ramienia z BDOT10k w ``alt_names`` dalej z podpisem GUGiK."""
+    def wd(arm, t):
+        arm.name_source, t.name_source = "bdot", "wikidata"
+    _, _, t, _, merged, _ = _arms(_arm_net(), wd)
+    assert len(merged) == 1 and t.name_source == "wikidata" and t.gugik
+    _, _, t, _, _, _ = _arms(_arm_net(), lambda arm, t: None)
+    assert not t.gugik
+
+
 def test_side_arm_with_identical_name_joins_without_alt_name():
     def same(arm, t):
         arm.name = "Perełka"
@@ -568,10 +578,12 @@ def test_reversed_rule_unnamed_start_on_inner_node_of_target():
     assert [(f["name"], f["tee"]) for f in found] == [(None, True)]
     assert sorted(map(tuple, np.round(h.asked))) == [(1000, 1000), (2000, 1000)]   # styk i ślepy koniec
     assert stats["reversed_nmt"]["confirmed"] == 1
+    assert rev.gugik and not t.gugik
     assert C.merge_reversed_unnamed(net, links, cs, course_of, found, log=quiet) == 1
     w3 = idx(net, 3)
     assert course_of[w3] == t.id and list(net.nodes[w3]) == [21, 20, 11]
     assert links.succ[w3] == idx(net, 2)
+    assert t.gugik      # kierunek z NMT przechodzi na scalony ciek – podpis GUGiK (#17)
 
 
 def test_reversed_rule_tee_needs_nmt_confirmation():
