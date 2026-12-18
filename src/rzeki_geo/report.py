@@ -78,6 +78,9 @@ def report(db_path: Path, n: int = 500, points: Path | None = None, out=print) -
     if etl.get("reversed_unnamed"):
         out(f"Bezimienne cieki pod prąd (wspólny węzeł początkowy z ciekiem do morza): {etl['reversed_unnamed']}, "
             f"wchłonięte przez bezimienny cel: {etl.get('reversed_merged', 0)}")
+    if (nmt := etl.get("reversed_nmt")) and nmt.get("candidates"):
+        out(f"Styk T z potwierdzeniem NMT (#26): odwrócone {nmt['confirmed']} z {nmt['candidates']} kandydatów; "
+            f"NMT przeciw {nmt['rejected']}, płasko {nmt['flat']}, bez wysokości {nmt['no_data']}")
     for k, title in (("side_arms", "Boczne koryta wchłonięte przez ciek o tej samej nazwie"),
                      ("side_arms_skipped", "Boczne koryta z własnym początkiem (zostają osobno)")):
         rows = etl.get(k) or []

@@ -31,7 +31,7 @@ def builtin_enrichers(a) -> tuple[list[str], dict]:
             "no_marine": a.no_marine,
             "oxbow_as_river": a.oxbow_as_river, "no_bdot_water": a.no_bdot_water,
             "bdot_water": Path(a.bdot_water) if a.bdot_water else None,
-            "no_bdot_ditches": a.no_bdot_ditches, "bdot_ditches": Path(a.bdot_ditches) if a.bdot_ditches else None}
+            "no_bdot_ditches": a.no_bdot_ditches, "no_nmt": a.no_nmt, "bdot_ditches": Path(a.bdot_ditches) if a.bdot_ditches else None}
     mods = []
     for name in BUILTIN:
         if getattr(a, f"no_{name}"):
@@ -154,7 +154,8 @@ def main(argv=None):
     g.add_argument("--stations", metavar="PLIK", help="CSV stacji IMGW (domyślnie WORK/imgw_stations.csv)")
     g.add_argument("--image-overrides", metavar="PLIK", help="ręczne podpisy zdjęć: file,author "
                    "(domyślnie DATA/image_overrides.csv, jeśli istnieje)")
-    g.add_argument("--offline", action="store_true", help="Wikidata/Wikipedia tylko z pamięci podręcznej w WORK")
+    g.add_argument("--offline", action="store_true", help="Wikidata/Wikipedia/NMT tylko z pamięci podręcznej w WORK")
+    g.add_argument("--no-nmt", action="store_true", help="bez wysokości z NMT GUGiK: rowy pod prąd ze stykiem T zostają bez ujścia (#26)")
     g.add_argument("--refresh", action="store_true", help="pobierz Wikidata od nowa mimo ważnej pamięci podręcznej")
     s.set_defaults(fn=cmd_build)
 
