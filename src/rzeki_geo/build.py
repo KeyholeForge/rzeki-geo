@@ -86,7 +86,8 @@ CREATE TABLE course(
     name_source TEXT,
     mouth_source TEXT,
     mphp_id TEXT,
-    geom_source TEXT
+    geom_source TEXT,
+    gugik INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE summary(course_id INTEGER PRIMARY KEY, text TEXT NOT NULL, plwiki_title TEXT, revision INTEGER);
 CREATE TABLE image(course_id INTEGER PRIMARY KEY, url TEXT NOT NULL, width INTEGER, height INTEGER, page TEXT NOT NULL,
@@ -387,8 +388,8 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
             gs = "bdot" if b.all() else ("osm+bdot" if b.any() else None)
         crow.append((c.id, c.key, c.name, json.dumps(c.alt_names, ensure_ascii=False) if c.alt_names else None,
                      c.kind, c.mouth_id, c.qid, c.plwiki_title, round(c.length_m / 1000, 3), c.name_source,
-                     c.mouth_source, c.mphp_id, gs))
-    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", crow)
+                     c.mouth_source, c.mphp_id, gs, int(c.gugik)))
+    con.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", crow)
     con.executemany("INSERT INTO summary VALUES (?,?,?,?)",
                     [(cid, s.text, s.plwiki_title, s.revision) for cid, s in st.ctx.summaries.items()])
     con.executemany("INSERT INTO image VALUES (?,?,?,?,?,?,?,?,?)",

@@ -80,10 +80,14 @@ def test_attribution_for_bdot_geometry():
     from rzeki_geo.lookup import GeoDB
     db = GeoDB.__new__(GeoDB)
     db.attribution, db.attribution_bdot = "© OSM", "Źródło: BDOT10k, PRNG – GUGiK"
-    rows = {1: {"name_source": None, "geom_source": None}, 2: {"name_source": None, "geom_source": "osm+bdot"}}
+    rows = {1: {"name_source": None, "geom_source": None}, 2: {"name_source": None, "geom_source": "osm+bdot"},
+            3: {"name_source": "wikidata", "geom_source": None, "gugik": True},    # dawna nazwa z BDOT10k albo NMT (#17)
+            4: {"name_source": "wikidata", "geom_source": None, "gugik": False}}
     db._course_row = rows.get
     assert db.attribution_for([1]) == "© OSM"
     assert db.attribution_for([1, 2]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+    assert db.attribution_for([3]) == "© OSM Źródło: BDOT10k, PRNG – GUGiK."
+    assert db.attribution_for([1, 4]) == "© OSM"
 
 
 def test_keys_ignore_bdot_way_ids():

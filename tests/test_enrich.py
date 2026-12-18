@@ -44,3 +44,23 @@ def test_enricher_sets_qid_name_hint_summary_station(tmp_path):
     lon, lat = synthetic.ll(-500, 2010)
     c = db.nearby(lat, lon, 10)["candidates"][0]
     assert c["name"] == "Rów Melioracyjny A" and c["name_source"] == "bdot"
+
+
+def test_renamed_bdot_course_keeps_gugik_attribution(tmp_path):
+    """#17: nazwa z BDOT10k zmieniona na nazwę z Wikidata zostaje w ``alt_names`` – podpis GUGiK też zostaje."""
+    ids = {}
+
+    def pre_chain(ctx):
+        a, b = [c for c in ctx.iter_courses(named_only=True) if c.name == "Rudawka"][:2]
+        a.name_source = "bdot"
+        for c in (a, b):
+            ctx.set_name(c.id, "Rudawa", "wikidata")
+        ids["bdot"], ids["osm"] = a.id, b.id
+
+    st = pipeline.run_data(synthetic.world(), tmp_path, [SimpleNamespace(__name__="t", pre_chain=pre_chain)],
+                           log=lambda *a: None)
+    db = GeoDB(str(build.build(st, tmp_path / "out", "20260101", log=lambda *a: None)))
+    db.attribution_bdot = "Źródło: BDOT10k, PRNG – GUGiK"
+    row = db._course_row(ids["bdot"])
+    assert row["alt_names"] == ["Rudawka"] and row["name_source"] == "wikidata" and row["gugik"]
+    assert "GUGiK" in db.attribution_for([ids["bdot"]]) and "GUGiK" not in db.attribution_for([ids["osm"]])
