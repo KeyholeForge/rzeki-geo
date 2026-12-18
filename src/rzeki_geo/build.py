@@ -306,6 +306,15 @@ def _write_points(con, pr, frags, order) -> None:
                       i["license"], i.get("license_url")) for pid, i in pr.images.items()])
 
 
+def gugik_attribution(sources: dict) -> str:
+    """Wspólny podpis GUGiK: zbiory BDOT10k/PRNG i NMT, o ile baza z nich korzystała; pusty bez danych GUGiK."""
+    a = next((sources[k].get("attribution", "") for k in ("bdot", "bdot_water", "bdot_ditches") if sources.get(k)), "")
+    nmt = (sources.get("nmt") or {}).get("attribution", "")
+    if a and nmt and "NMT" not in a:
+        return a.replace(" – GUGiK", ", NMT – GUGiK")
+    return a or nmt
+
+
 def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Path:
     t0 = time.monotonic()
     version = version or dt.date.today().strftime("%Y%m%d")
@@ -419,9 +428,8 @@ def build(st: State, out_dir: Path, version: str | None = None, log=print) -> Pa
         "built_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "rzeki_geo_commit": _git_commit(),
         "attribution": ATTRIBUTION,
-        # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z nazwą z BDOT10k/PRNG
-        "attribution_bdot": (st.ctx.sources.get("bdot") or st.ctx.sources.get("bdot_water")
-                             or st.ctx.sources.get("bdot_ditches") or {}).get("attribution", ""),
+        # podpis GUGiK dokładany przez lookup do odpowiedzi, w których jest ciek z danymi GUGiK
+        "attribution_bdot": gugik_attribution(st.ctx.sources),
         "sources": json.dumps({"osm": {"name": "OpenStreetMap", "license": "ODbL 1.0", "attribution": ATTRIBUTION},
                                **st.ctx.sources}, ensure_ascii=False),
         "boundary": json.dumps(boundary_blobs),

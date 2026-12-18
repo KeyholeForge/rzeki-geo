@@ -464,14 +464,14 @@ class GeoDB:
     def attribution_for(self, course_ids, obj=None) -> str:
         """Podpis odpowiedzi: OSM zawsze, GUGiK (BDOT10k, PRNG), gdy któryś ciek albo woda (``obj``) ma nazwę
         z BDOT10k, ciek ma geometrię z rowów BDOT10k (``geom_source``) albo inne dane GUGiK (``gugik``: dawna nazwa
-        z BDOT10k w ``alt_names``, kierunek z NMT, #17)."""
+        z BDOT10k w ``alt_names``, kierunek z NMT; ``mphp_id``: atrybut z BDOT10k, #17)."""
         if self.attribution_bdot:
             if obj is not None and _has_bdot_name(obj):
                 return f"{self.attribution} {self.attribution_bdot}."
             for cid in course_ids:
                 row = self._course_row(cid)
                 if row and (row["name_source"] in BDOT_SOURCES or row["geom_source"] in BDOT_SOURCES
-                            or row.get("gugik")):
+                            or row.get("gugik") or row.get("mphp_id")):
                     return f"{self.attribution} {self.attribution_bdot}."
         return self.attribution
 
