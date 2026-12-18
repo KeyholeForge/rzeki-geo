@@ -70,12 +70,14 @@ class Heights:
         if self.client is None:
             from .enrichers.http import Client
             self.client = Client(pause_s=0.2, log=self.log)
-        for i in range(0, len(keys), BATCH):
-            self._resolve(keys[i:i + BATCH])
-        if self.path:
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.cache), encoding="utf-8")
-            tmp.replace(self.path)
+        try:
+            for i in range(0, len(keys), BATCH):
+                self._resolve(keys[i:i + BATCH])
+        finally:   # przy zerwaniu sieci pobrane już wysokości zostają w pamięci podręcznej
+            if self.path:
+                tmp = self.path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self.cache), encoding="utf-8")
+                tmp.replace(self.path)
 
     def __call__(self, pts) -> list[float | None]:
         pts = [(float(x), float(y)) for x, y in pts]
