@@ -233,7 +233,17 @@ def run_data(data: dict, data_dir: Path, enrichers: list = (), log=print, option
     stats["hints"] = C.apply_hints(courses)
     zones = load_zones(data_dir / "polder_zones.csv")
     stats["polder"] = C.apply_polder_rule(net, courses, zones, log)
-    reversed_ = C.apply_reversed_rule(net, courses, course_of, lines, zones, log=log)
+    heights = None
+    if o.get("work") and not o.get("no_nmt"):   # drugie źródło dla rowów pod prąd ze stykiem T (#26)
+        from .nmt import Heights
+        area = None
+        if data.get("boundary"):
+            area = shapely.transform(shapely.from_wkb(data["boundary"]), _to_xy(fwd))
+        heights = Heights(o["work"], offline=bool(o.get("offline")), log=log, area=area)
+    reversed_ = C.apply_reversed_rule(net, courses, course_of, lines, zones, heights=heights, log=log, stats=stats)
+    if heights is not None and stats.get("reversed_nmt", {}).get("candidates"):
+        ctx.add_source("nmt", name="NMT – numeryczny model terenu (GUGiK, usługa GetHByPointList)",
+                       license="bez licencji (art. 40c ust. 5 PGiK)", attribution="Źródło: NMT – GUGiK")
     stats["reversed"] = sum(1 for r in reversed_ if r["name"])
     stats["reversed_unnamed"] = len(reversed_) - stats["reversed"]
     stats["reversed_list"] = [r for r in reversed_ if r["name"]]   # bezimiennych za dużo na listę w raporcie

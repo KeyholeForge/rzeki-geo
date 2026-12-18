@@ -612,6 +612,7 @@ def apply_polder_rule(net: Network, courses: list[Course], zones, log=print) -> 
 
 
 REVERSED_TOL_M = 20.0
+REVERSED_MIN_DROP_M = 0.5   # styk T (#26): o tyle styk musi leżeć niżej niż ślepy koniec rowu (NMT)
 
 
 def reaches_sea(courses: list[Course], cid: int, limit: int = 500) -> bool:
@@ -623,12 +624,16 @@ def reaches_sea(courses: list[Course], cid: int, limit: int = 500) -> bool:
 
 
 def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarray, lines, zones=(),
-                        tol_m: float = REVERSED_TOL_M, log=print) -> list[dict]:
+                        tol_m: float = REVERSED_TOL_M, heights=None, min_drop_m: float = REVERSED_MIN_DROP_M,
+                        log=print, stats: dict | None = None) -> list[dict]:
     """Odcinek ujściowy narysowany w OSM pod prąd (np. Kanał Bródnowski Dolny, Jedwabianka): nazwany ciek bez
     ujścia, którego *początek* (odcinek bez poprzednika w cieku) leży ≤ ``tol_m`` od cieku płynącego do morza,
     dostaje ten ciek jako ujście (``mouth_source='reversed'``). Tylko gdy taki ciek jest dokładnie jeden (kanał
     łączący dwie rzeki zostaje nieustalony) i nie powstaje cykl; nie w strefach Żuław (kierunek umowny).
-    Ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM co odcinek cieku płynącego do morza (#20).
+    Ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM co odcinek cieku płynącego do morza (#20)
+    albo w węźle środkowym jego linii (styk w kształcie litery T, #26) – ten drugi przypadek tylko z potwierdzeniem
+    z NMT: ``heights`` (lista punktów EPSG:2180 → wysokości lub ``None``) musi pokazać styk co najmniej
+    ``min_drop_m`` niżej niż ślepy koniec rowu; bez ``heights`` styk T nie jest brany pod uwagę.
     Zwraca listę przypadków – raport do poprawy kierunku w OSM (wtedy reguła przestaje być potrzebna)."""
     import shapely
     from shapely import STRtree
@@ -676,7 +681,8 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
                       "distance_m": round(d, 1)})
 
     # cieki bezimienne – tylko wersja ścisła (#20): początek w węźle OSM, z którego wychodzi odcinek cieku
-    # płynącego do morza (dwie linie z jednego węzła, jedna ślepa – rysunek pod prąd); kierunek rowów BDOT10k
+    # płynącego do morza (dwie linie z jednego węzła, jedna ślepa – rysunek pod prąd) albo przez który ten odcinek
+    # przechodzi (#26); kierunek rowów BDOT10k
     # jest wyprowadzany z sieci, więc sam styk ≤ tol_m byłby za szeroki
     def sources_of(c):
         last_nodes = {int(net.nodes[w][-1]) for w in c.ways}
@@ -689,28 +695,83 @@ def apply_reversed_rule(net: Network, courses: list[Course], course_of: np.ndarr
         nd = int(net.nodes[w][0])
         if nd in src_nodes:
             starts_at[nd].add(int(course_of[w]))
+    # węzeł środkowy linii cieku płynącego do morza – rów narysowany pod prąd odchodzi od niej w bok (#26);
+    # tylko gdy NMT potwierdza spadek od ślepego końca do styku (dwa źródła)
+    inner_at: dict[int, set] = defaultdict(set)
+    if src_nodes and heights is not None:
+        inner = [nd[1:-1] for nd in net.nodes]
+        way_of = np.repeat(np.arange(len(net)), [len(a) for a in inner])
+        inner = np.concatenate(inner) if inner else np.empty(0, np.int64)
+        hit = np.flatnonzero(np.isin(inner, np.fromiter(src_nodes, np.int64, len(src_nodes))))
+        for i in hit:
+            inner_at[int(inner[i])].add(int(course_of[way_of[i]]))
+    nmt = {"candidates": 0, "confirmed": 0, "rejected": 0, "flat": 0, "no_data": 0}
+    drop_ok: set[tuple[int, int]] = set()     # (ciek, węzeł styku) z potwierdzonym spadkiem
+    if inner_at:
+        pairs, pts = [], []
+        for c in unnamed:
+            firsts = {int(net.nodes[w][0]) for w in c.ways}
+            ends = [net.xy[w][-1] for w in c.ways if int(net.nodes[w][-1]) not in firsts]
+            for w in sources_of(c):
+                nd = int(net.nodes[w][0])
+                if (nd not in inner_at or not ends or not any(t != c.id and to_sea(t) for t in inner_at[nd])
+                        or (zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones))):
+                    continue
+                j = net.xy[w][0]
+                e = max(ends, key=lambda p: (p[0] - j[0]) ** 2 + (p[1] - j[1]) ** 2)
+                pairs.append((c.id, nd))
+                pts += [j, e]
+        hs = heights(pts) if pts else []
+        nmt["candidates"] = len(pairs)
+        for k, pair in enumerate(pairs):
+            hj, he = hs[2 * k], hs[2 * k + 1]
+            if hj is None or he is None:
+                nmt["no_data"] += 1
+            elif he - hj >= min_drop_m:
+                drop_ok.add(pair)
+            elif hj - he >= min_drop_m:
+                nmt["rejected"] += 1
+            else:
+                nmt["flat"] += 1
 
     n_named = len(found)
-    for c in unnamed:
+    def targets_of(c, tee: bool) -> dict:
         targets = {}
         for w in sources_of(c):
             if zones and any(z.contains(shapely.points(*net.lonlat[w][0])) for z in zones):
                 continue
-            for t in starts_at.get(int(net.nodes[w][0]), ()):
+            nd = int(net.nodes[w][0])
+            if tee:
+                cand = inner_at[nd] if (c.id, nd) in drop_ok else ()
+            else:
+                cand = starts_at.get(nd, ())
+            for t in cand:
                 if t != c.id and t not in targets and to_sea(t) and not _reaches(courses, t, c.id):
                     targets[t] = (0.0, w)
-        targets = {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
+        return {t: v for t, v in targets.items() if not any(u != t and _reaches(courses, t, u) for u in targets)}
+
+    for c in unnamed:
+        # najpierw wspólny węzeł początkowy (#20); styk T z NMT (#26) tylko, gdy ten nie daje żadnego celu
+        tee = False
+        targets = targets_of(c, False)
+        if not targets:
+            tee = True
+            targets = targets_of(c, True)
         if len(targets) != 1:
             continue
         (t, (d, w)), = targets.items()
         c.mouth_id, c.mouth_source = t, "reversed"
         lon, lat = net.lonlat[w][0]
+        nmt["confirmed"] += tee
         found.append({"course": c.id, "name": None, "target": t, "target_name": courses[t].name,
                       "way_id": int(net.way_id[w]), "lat": round(float(lat), 5), "lon": round(float(lon), 5),
-                      "distance_m": 0.0})
+                      "distance_m": 0.0, "tee": tee})
     n_unnamed = len(found) - n_named
     log(f"odcinki pod prąd: {len(found) - n_unnamed} cieków z ujściem z reguły „początek przy cieku do morza”, "
-        f"bezimiennych (wspólny węzeł początkowy) {n_unnamed}")
+        f"bezimiennych {n_unnamed} (w tym styk T z NMT: {nmt['confirmed']}; kandydaci {nmt['candidates']}, "
+        f"NMT przeciw {nmt['rejected']}, płasko {nmt['flat']}, bez wysokości {nmt['no_data']})")
+    if stats is not None:
+        stats["reversed_nmt"] = nmt
     return found
 
 
@@ -740,7 +801,10 @@ def merge_reversed_unnamed(net: Network, links: Links, courses: list[Course], co
         if head is None or course_of[head] != c.id:
             continue
         shared = int(net.nodes[head][0])
+        # odcinek celu wychodzący z węzła wspólnego, a gdy go nie ma – przechodzący przez niego (styk T, #26)
         into = next((w for w in t.ways if int(net.nodes[w][0]) == shared), -1)
+        if into < 0:
+            into = next((w for w in t.ways if shared in net.nodes[w][1:-1]), -1)
         # ścieżka rysunku od węzła wspólnego do ślepego końca
         path, seen, x = [], set(), head
         while x >= 0 and course_of[x] == c.id and x not in seen:

@@ -42,8 +42,8 @@ Wbudowane rozszerzenia działają domyślnie, gdy mają dane wejściowe: `bdot` 
 `work/wikipedia/`, ważna 30 dni), `ksngfix` (wykazy w `data/ksng/`), `imgw` (plik `--stations`, domyślnie `work/imgw_stations.csv`). Wyłączanie:
 `--no-bdot`, `--no-wikidata`, `--no-ksngfix`, `--no-wikipedia`, `--no-imgw`, `--no-images`, `--no-bdot-water` (nazwy wód z
 `OT_PTWP_A`, plik `--bdot-water`), `--no-bdot-ditches` (rowy z BDOT10k `OT_SWRM_L`, plik `--bdot-ditches`); schemat 2: `--no-waters`, `--no-points` (puste tabele), `--oxbow-as-river`
-(starorzecza jako poligony rzeczne, jak w schemacie 1 – awaryjnie); `--offline` – Wikidata i Wikipedia
-tylko z pamięci podręcznej; `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
+(starorzecza jako poligony rzeczne, jak w schemacie 1 – awaryjnie); `--offline` – Wikidata, Wikipedia i NMT
+tylko z pamięci podręcznej; `--no-nmt` – bez wysokości terenu (rowy pod prąd ze stykiem T zostają bez ujścia); `--refresh` – Wikidata od nowa; `--image-overrides PLIK` – ręczne podpisy zdjęć
 (`file,author`; pusty autor = nie pokazywać).
 
 ### Publikacja na serwerze
@@ -99,7 +99,9 @@ pomija progi. Na serwerze potrzebne są tylko `rsync` i `python3`.
    `mouth_source='reversed'`; typowo dolny odcinek narysowany w OSM od rzeki w głąb lądu, np. Kanał Bródnowski
    Dolny; lista z linkami do OSM w `rzeki-geo report` – po poprawie kierunku w OSM reguła przestaje być potrzebna;
    ciek bez nazwy – tylko gdy zaczyna się w tym samym węźle OSM, z którego wychodzi odcinek cieku płynącego do
-   morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20; gdy cel też jest
+   morza, bo kierunek rowów BDOT10k jest wyprowadzany z sieci; w raporcie tylko liczba, #20; albo w węźle
+   środkowym linii takiego cieku (styk w kształcie litery T), ale tylko gdy według NMT GUGiK styk leży co najmniej
+   0,5 m niżej niż ślepy koniec rowu – drugie źródło, pamięć podręczna `work/nmt_heights2.json`, punkty poza granicą Polski bez wysokości, #26; gdy cel też jest
    bez nazwy – oba strumienie albo rowy – ciek pod prąd staje się częścią celu, a jego ścieżka od węzła
    wspólnego do ślepego końca zostaje odwrócona, #22),
    **wyjście zapasowe** (gdy główne wyjście cieku wciąż bez ujścia to ślepy koniec – zwykle górny odcinek narysowany

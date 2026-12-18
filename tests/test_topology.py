@@ -529,3 +529,75 @@ def test_side_arm_of_side_arm_merges_in_next_pass():
     assert [r["name"] for r in merged] == ["Rzeczka Perełka", "Potok Perełka"] and not skipped
     assert {int(course_of[idx(net, w)]) for w in (1, 2, 3)} == {t.id}
     assert t.alt_names == ["Rzeczka Perełka", "Potok Perełka"] and t.length_m == 3000
+
+
+def _tee_net():
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [10, 11, 12, 2], [(1000, 1500), (1000, 1000), (1000, 500), (1000, 0)], waterway="ditch"),  # rów do R
+        W(3, [11, 20, 21], [(1000, 1000), (1500, 1000), (2000, 1000)], waterway="ditch"),  # pod prąd, ślepy 21
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    cs[course_of[idx(net, 1)]].mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    return net, links, cs, course_of, lines
+
+
+def _terrain(slope_x: float):
+    """Wysokość rosnąca z x o ``slope_x`` m/km (styk T w x=1000, ślepy koniec w x=2000)."""
+    asked = []
+
+    def heights(pts):
+        asked.extend(pts)
+        return [100.0 + slope_x * float(x) / 1000 for x, _ in pts]
+    heights.asked = asked
+    return heights
+
+
+def test_reversed_rule_unnamed_start_on_inner_node_of_target():
+    """#26 (Tarchomin): rów bez nazwy narysowany pod prąd zaczyna się w środkowym węźle linii rowu płynącego do
+    rzeki (styk T) i kończy ślepo, a NMT pokazuje spadek do styku – ujściem jest ten rów, a po scaleniu (#22)
+    bieg prowadzi przez węzeł styku."""
+    net, links, cs, course_of, lines = _tee_net()
+    h = _terrain(2.0)
+    stats = {}
+    found = C.apply_reversed_rule(net, cs, course_of, lines, heights=h, log=quiet, stats=stats)
+    t, rev = (cs[course_of[idx(net, w)]] for w in (2, 3))
+    assert rev.mouth_id == t.id and rev.mouth_source == "reversed"
+    assert [(f["name"], f["tee"]) for f in found] == [(None, True)]
+    assert sorted(map(tuple, np.round(h.asked))) == [(1000, 1000), (2000, 1000)]   # styk i ślepy koniec
+    assert stats["reversed_nmt"]["confirmed"] == 1
+    assert C.merge_reversed_unnamed(net, links, cs, course_of, found, log=quiet) == 1
+    w3 = idx(net, 3)
+    assert course_of[w3] == t.id and list(net.nodes[w3]) == [21, 20, 11]
+    assert links.succ[w3] == idx(net, 2)
+
+
+def test_reversed_rule_tee_needs_nmt_confirmation():
+    """#26: bez wysokości, przy terenie wznoszącym się ku stykowi albo płaskim rów ze stykiem T zostaje bez ujścia."""
+    for heights, key in ((None, None), (_terrain(-2.0), "rejected"), (_terrain(0.2), "flat"),
+                         (lambda pts: [None] * len(pts), "no_data")):
+        net, links, cs, course_of, lines = _tee_net()
+        stats = {}
+        found = C.apply_reversed_rule(net, cs, course_of, lines, heights=heights, log=quiet, stats=stats)
+        assert found == [] and cs[course_of[idx(net, 3)]].mouth_id is None
+        if key:
+            assert stats["reversed_nmt"][key] == 1
+
+
+def test_reversed_rule_shared_start_node_wins_over_tee():
+    """#26: gdy wspólny węzeł początkowy (#20) daje cel, styk T z NMT nie dokłada drugiego (rów nie traci ujścia)."""
+    net = net_of(
+        W(1, [1, 2, 3], [(0, 0), (1000, 0), (2000, 0)], waterway="river", name="R"),
+        W(2, [10, 11, 12, 2], [(1000, 1500), (1000, 1000), (1000, 500), (1000, 0)], waterway="ditch"),  # przez 11
+        W(4, [11, 30, 3], [(1000, 1000), (2000, 500), (2000, 0)], waterway="ditch"),  # z 11 do R
+        W(3, [11, 20, 21], [(1000, 1000), (1500, 1000), (2000, 1000)], waterway="ditch"),  # pod prąd, ślepy 21
+    )
+    net.lonlat = [np.asarray(a, float) / 1e5 for a in net.xy]
+    links, cs, course_of = _courses(net)
+    cs[course_of[idx(net, 1)]].mouth_id = SEA_BALTIC
+    lines = np.array([shapely.linestrings(a) for a in net.xy], dtype=object)
+    found = C.apply_reversed_rule(net, cs, course_of, lines, heights=_terrain(2.0), log=quiet)
+    rev = cs[course_of[idx(net, 3)]]
+    assert rev.mouth_id == course_of[idx(net, 4)] and [f["tee"] for f in found] == [False]
