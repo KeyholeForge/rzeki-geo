@@ -269,3 +269,24 @@ def test_marine_outflow_parent(tmp_path):
     assert zal.parent_id == 2 and wis.parent_id == 2 and pom.parent_id == 1   # Pomorska → Roztoka byłoby cyklem
     assert ("Zalew Wiślany", "Zatoka Gdańska") in res.review["marine_outflow_missing"]
     assert ("Zatoka Pomorska", "Roztoka Odrzańska") in res.review["marine_outflow_missing"]
+
+
+def test_search_attribution_covers_shown_courses(synthetic_db, tmp_path):
+    """#29: wynik wyszukiwania wód i punktów pokazuje ciek z nazwą z BDOT10k → podpis GUGiK."""
+    def db_with_bdot(*names):
+        path = tmp_path / f"{'-'.join(names) or 'osm'}.db"
+        src, dst = sqlite3.connect(synthetic_db.path), sqlite3.connect(path)
+        src.backup(dst)
+        src.close()
+        for n in names:
+            assert dst.execute("UPDATE course SET name_source='bdot' WHERE name=?", (n,)).rowcount == 1
+        dst.execute("UPDATE course SET name=NULL WHERE name='Odpływ' AND name_source<>'bdot'")
+        dst.commit()
+        dst.close()
+        db = GeoDB(str(path))
+        db.attribution_bdot = "Źródło: BDOT10k, PRNG – GUGiK"
+        return ["GUGiK" in s["attribution"] for s in (db.search_waters("zalew test"), db.search_points("wodospad"))]
+
+    assert db_with_bdot() == [False, False]
+    assert db_with_bdot("Odpływ") == [True, False]        # odpływ wody
+    assert db_with_bdot("Wielka") == [True, True]         # bezimienny odpływ do Wielkiej; ciek wodospadu

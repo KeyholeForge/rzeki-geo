@@ -1206,23 +1206,26 @@ class GeoDB:
         if not self._has_water:
             return {"items": [], "total": 0, "data_version": self.version}
         order, total = self._search("water", q, limit)
-        items = []
+        items, courses = [], set()      # courses: cieki pokazane w wyniku – do podpisu (#29)
         for wid, _ in order:
             row = self._water_row(wid)
             out = self._course_row(row["outflow_course_id"]) if row["outflow_course_id"] is not None else None
             outflow = None
             if out is not None:
                 name = out["name"]
+                courses.add(out["id"])
                 if not name:
                     chain_rows, _ = self.chain(out["id"], limit=30)
                     trib = next((r for r in chain_rows if r["name"]), None)
-                    name = trib["name"] if trib else None
+                    if trib:
+                        name = trib["name"]
+                        courses.add(trib["id"])
                 outflow = {"key": out["key"], "display_name": out["name"] or UNNAMED.get(out["kind"]),
                            "named_downstream": name}
             items.append({"key": row["key"], "name": row["name"], "kind": row["kind"],
                           "kind_label": WATER_KINDS.get(row["kind"], row["kind"]), "area_ha": row["area_ha"],
                           "alt_names": row["alt_names"], "name_source": row["name_source"], "outflow": outflow})
-        return {"items": items, "total": total, "attribution": self.attribution_for((), items),
+        return {"items": items, "total": total, "attribution": self.attribution_for(courses, items),
                 "data_version": self.version}
 
     # --- schemat 2: punkty (źródła i wodospady) -----------------------------------------------------
@@ -1453,7 +1456,8 @@ class GeoDB:
                           "kind_label": POINT_KINDS.get(row["kind"]), "height_m": row["height_m"],
                           "alt_names": row["alt_names"], "course": c,
                           "falls_first": any(f in slug(q) for f in FALL_QUERY)})
-        return {"items": items, "total": total, "attribution": self.attribution, "data_version": self.version}
+        return {"items": items, "total": total, "attribution": self.attribution_for(_ids(items)),
+                "data_version": self.version}
 
     def _nearest_named(self, best) -> dict | None:
         bd, bc = math.inf, None
